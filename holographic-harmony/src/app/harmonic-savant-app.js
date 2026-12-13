@@ -1,3 +1,5 @@
+import { ArtistLab, currentArtistWork } from "./artist-lab.js";
+import { audioWork } from "../similarity/artist-comparison.js";
 import { CollectionAwareHolographicHarmonyApp } from "./collection-aware-app.js";
 import { SongContinuationPanel } from "./song-continuation-panel.js";
 import { complementField } from "../theory/fields.js";
@@ -44,6 +46,8 @@ export class HarmonicSavantApp {
       this.scoreExplorer.accept(event.detail);
     });
     this.root.addEventListener("harmonic-savant:fingerprint-ready", (event) => {
+      try { this.artistAudio = audioWork(event.detail.title,event.detail.analysis); }
+      catch { this.artistAudio = null; }
       this.scoreExplorer.setAudioSource(event.detail);
       this.explorerRoot.hidden = false; this.explorer.accept(event.detail);
     });
@@ -62,6 +66,15 @@ export class HarmonicSavantApp {
     });
     this.root.addEventListener("harmonic-savant:song-progression-ready", event => this.continuation.acceptSong(event.detail, Math.max(0, this.visualizer.lastRenderTime || 0)));
     this.root.addEventListener("harmonic-savant:playback-position", event => this.continuation.followTime(event.detail));
+    this.artistLab = new ArtistLab(this.root, {
+      getOpen: () => currentArtistWork(this),
+      stopOther: () => { this.visualizer.audio.pause(); this.continuation.lab?.audition.stop(); },
+      openFile: file => {
+        location.hash = "visualizer";
+        this.visualizer.localFile = file;
+        this.visualizer.loadLocalFile(file);
+      }
+    });
     this.root.append(workspaceBackupPanel(() => { this.scoreExplorer.corpus = this.scoreExplorer.read(); this.scoreExplorer.renderCurrent(); this.scoreExplorer.renderComparisons(); }));
   }
 
