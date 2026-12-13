@@ -122,3 +122,23 @@ test('versioned analysis keeps raw voices, counts distinct attacks and verifies 
   doc.globalState.holographic.admissions[0].count=3;
   assert.throws(()=>parseScoreHIR(JSON.stringify(doc)),/derived records/);
 });
+
+test('clock selectors follow seeks and undo without overwriting a pending user choice', async () => {
+  const { NoteClockControls } = await import('../src/app/note-clock-controls.js');
+  const model = new NoteClockMemory([],key);
+  const controls = {tonic:{},system:{},pitch:{options:Array.from({length:12},()=>({}))},
+    role:{},status:{},current:{},basis:{},colors:{},undo:{}};
+  const show = time => NoteClockControls.prototype.update.call(controls,{model},model.at(time));
+  show(0);
+  assert.deepEqual([controls.tonic.value,controls.system.value],['11','lydian']);
+  controls.tonic.value='0';controls.system.value='major';
+  show(5);
+  assert.deepEqual([controls.tonic.value,controls.system.value],['0','major']);
+  model.setKey(makeClockKey(0,'major'),14);
+  show(14);show(8);
+  assert.deepEqual([controls.tonic.value,controls.system.value],['11','lydian']);
+  show(15);
+  assert.deepEqual([controls.tonic.value,controls.system.value],['0','major']);
+  model.undo();show(15);
+  assert.deepEqual([controls.tonic.value,controls.system.value],['11','lydian']);
+});

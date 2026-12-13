@@ -73,7 +73,20 @@ export class NoteClockControls {
   selectNote(pc){this.pitch.value=String(pc);this.root.querySelector('details').open=true;this.refreshRole();}
   refreshRole(){const session=this.getSession();if(session)this.role.value=session.model.roles[this.pitch.value]??'auto';}
   update(session,snapshot){
-    if(this.model!==session.model){this.model=session.model;this.tonic.value=String(snapshot.key.center??0);this.system.value=snapshot.key.systemId??'major';this.pitch.value=String(snapshot.key.center??0);this.role.value=session.model.roles[this.pitch.value]??'auto';this.status.textContent=session.warning??'';}
+    const newSong = this.model !== session.model;
+    // Do not overwrite a selection in progress on each playback frame.
+    // A seek across a modulation, undo or reset changes the key object.
+    if (newSong || this.displayedKey !== snapshot.key) {
+      this.displayedKey = snapshot.key;
+      this.tonic.value = String(snapshot.key.center ?? 0);
+      this.system.value = snapshot.key.systemId ?? "major";
+    }
+    if (newSong) {
+      this.model = session.model;
+      this.pitch.value = String(snapshot.key.center ?? 0);
+      this.role.value = session.model.roles[this.pitch.value] ?? "auto";
+      this.status.textContent = session.warning ?? "";
+    }
     for(let pc=0;pc<12;pc++)if(this.pitch.options[pc].textContent!==snapshot.notes[pc].label)this.pitch.options[pc].textContent=snapshot.notes[pc].label;
     this.current.textContent=snapshot.key.label;
     this.basis.textContent=`${snapshot.key.basis}${snapshot.keySince>0?` · from ${snapshot.keySince.toFixed(2)} s`:''}. Passing tones and borrowed notes do not change this key.`;

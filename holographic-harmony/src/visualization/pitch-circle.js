@@ -107,7 +107,7 @@ export class PitchCircle {
       node.group.setAttribute("data-kind", note.kind);
       node.group.setAttribute("data-entrances", note.entrances);
       const role = note.inKey ? "key note" : note.kind === "song-color" ? "retained song color" : note.entrances ? "one-off or transient" : "not yet heard";
-      const description = `${note.label} · ${role}${note.tonic ? " · tonic" : ""} · ${note.entrances} distinct entrances${note.sounding ? " · sounding now" : ""}`;
+      const description = `${note.label} · ${role}${note.tonic ? " · tonic" : ""} · ${note.entrances} distinct ${note.entrances === 1 ? "entrance" : "entrances"}${note.sounding ? " · sounding now" : ""}`;
       node.group.setAttribute("aria-label", description); node.title.textContent = description;
       node.circle.style.fill = flashing ? "#f4f7fa" : note.inKey ? "#6b2035" : note.kind === "song-color" ? "#9b681f" : "#0c2138";
       node.circle.setAttribute("r", "24");
