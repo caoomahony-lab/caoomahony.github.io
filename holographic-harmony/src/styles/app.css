@@ -259,7 +259,16 @@ select {
 .pairwise-order{color:#b8d4f5;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
 
 /* HHF-3.9.3 measured score comparison */
-.harmonic-savant-root>section[hidden]{display:none}
+.comparison-library>section[hidden],.score-converter:has(.score-export-button:disabled){display:none}
+.hhv-app .transport{margin:8px 0 12px}
+.hhv-app .local-source-note{font-size:14px;line-height:1.5}
+.comparison-library{
+  width:min(1180px,calc(100% - 28px));margin:0 auto 16px;
+  border:1px solid #1e334b;border-radius:16px;background:#091421;
+}
+.comparison-library>summary{cursor:pointer;padding:17px 18px;font-weight:650;line-height:1.5;color:#dceaff}
+.comparison-library>summary::marker{color:#8ebeff}
+.comparison-library>section{width:100%;margin:0 auto}
 .score-comparison-panel .timeline-title{margin:0;font-size:11px}
 .score-comparison-status{color:#e2bd83;font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin-bottom:8px}
 .score-comparison-status:empty{display:none}

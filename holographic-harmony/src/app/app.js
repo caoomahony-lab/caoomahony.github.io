@@ -55,13 +55,13 @@ export class HolographicHarmonyApp {
 
     const header = create("header", "hhv-header");
     const heading = create("div", "hhv-heading");
-    heading.append(create("div", "eyebrow", "HOLOGRAPHIC HARMONY"), create("h1", "", "Active / Shadow Field Visualizer"));
+    heading.append(create("h1", "", "Holographic Harmony"));
     this.status = create("div", "status-pill", "READY");
     header.append(heading, this.status);
 
     const controls = create("section", "controls-panel");
     const selectorWrap = create("label", "track-selector");
-    selectorWrap.append(create("span", "control-label", "Demo composition"));
+    selectorWrap.append(create("span", "control-label", "Piece"));
     this.trackSelect = create("select", "");
     for (const track of this.tracks) {
       const option = document.createElement("option");
@@ -157,7 +157,7 @@ export class HolographicHarmonyApp {
     const footer = create("footer", "hhv-footer");
     footer.textContent = "Measured score facts, inferred audio features, exact set relations, and tonal interpretation are labeled separately.";
 
-    this.root.append(header, controls, this.sourceNote, this.converterPanel, visualGrid, transport, timelineCard, this.audio, footer);
+    this.root.append(header, controls, transport, this.sourceNote, this.converterPanel, visualGrid, timelineCard, this.audio, footer);
     this.timeline = new HolographicTimeline(this.timelineCanvas, (seconds) => this.seekTo(seconds));
   }
 
@@ -344,7 +344,7 @@ export class HolographicHarmonyApp {
 
     const generation = this.beginLoad("LOADING");
     this.releaseLocalObjectUrl();
-    this.sourceNote.textContent = "Demo material is bundled with the app. Use Open music to analyze a file from this device.";
+    this.sourceNote.textContent = "Play a demo or open an audio, MIDI or MusicXML file. Your files stay in this browser.";
 
     try {
       const scoreResponse = await fetch(track.score, { signal: this.abortController.signal });

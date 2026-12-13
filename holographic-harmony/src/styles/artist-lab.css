@@ -19,7 +19,8 @@
 .al-head,.al-switches,.al-controls,.al-features,.al-actions,.al-pick-head,.al-pair-head,.al-track { display:flex; align-items:center; gap:8px; }
 .al-head,.al-controls,.al-pair-head { justify-content:space-between; }
 .al-head,.al-switches,.al-features,.al-controls,.al-actions { flex-wrap:wrap; }
-.al-head .al-actions button { padding:11px 15px; }
+.al-pick select + .al-actions { margin-top:8px; }
+.al-pick .al-actions button { padding:9px 10px; flex:1 1 auto; min-height:40px; }
 .al-picks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:18px 0 12px; }
 .al-pick,.al-block { background:linear-gradient(154deg,#0e1c2e,#091321 72%); border:1px solid #1e334b; border-radius:15px; padding:12px 14px; min-width:0; }
 .al-pick:first-child { border-color:#347d74; }
@@ -93,6 +94,5 @@
 }
 @media(max-width:365px) {
   .al-grid table { font-size:9px; }
-  .al-head .al-actions button { padding:9px 11px; }
   .al-picks { grid-template-columns:1fr; }
 }

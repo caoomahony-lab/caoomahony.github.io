@@ -21,7 +21,12 @@ export class HarmonicSavantApp {
     this.scoreExplorerRoot = document.createElement("section");
     this.continuationRoot = document.createElement("div");
     this.continuationRoot.className = "harmonic-savant-continuation-host";
-    this.root.append(this.visualizerRoot, this.scoreExplorerRoot, this.explorerRoot, this.continuationRoot);
+    const library = document.createElement("details");
+    library.className = "comparison-library";
+    const summary = document.createElement("summary");
+    summary.textContent = "Compare saved music and browse the score catalog";
+    library.append(summary, this.scoreExplorerRoot, this.explorerRoot);
+    this.root.append(this.visualizerRoot, library, this.continuationRoot);
 
     this.visualizer = new CollectionAwareHolographicHarmonyApp(this.visualizerRoot, tracks);
     this.visualizer.onLoadCommitted = () => { this.panelRecovery = null; };

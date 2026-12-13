@@ -44,8 +44,7 @@ export class SongContinuationPanel extends ContinuationPanel {
   buildSongControls() {
     this.engineBadge.textContent = "HHF-3.14";
     this.root.dataset.workbenchVersion = "song-workbench-v1";
-    this.shell.open = true;
-    this.root.querySelector(".hs-compose-subtitle").textContent = "Follow the song, choose a chord, explore what can come next";
+    this.root.querySelector(".hs-compose-subtitle").textContent = "Choose a chord to hear what could come next.";
     this.autoContext.textContent = "Chord labels and tonal context are interpretations. Continuation scores are heuristic indices, not hit-song probabilities.";
     this.songControls = el("section", "hs-song-controls");
     this.songControls.setAttribute("aria-label", "Song chord selection");

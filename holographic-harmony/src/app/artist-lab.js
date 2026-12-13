@@ -104,13 +104,12 @@ export class ArtistLab {
   build() {
     this.shell.innerHTML = `
       <header class="al-head">
-        <div><div class="eyebrow">Holographic Harmony / Listening lab</div>
+        <div>
           <h1>Compare artists</h1>
-          <p>Pick a work for each artist, then select a square to hear the pair and see what differs.</p>
+          <p>Choose the pieces, then select a square to hear the pair and see what differs.</p>
         </div>
-        <div class="al-actions"></div>
       </header>
-      <div class="al-notes">MusicXML, MXL, MIDI, audio or your music pack (.json) · Files stay in this browser.</div>
+      <div class="al-notes">Your files stay in this browser. You can add audio, MIDI, MusicXML, MXL or a music pack (.json).</div>
       <div class="al-status" role="status"></div>
       <div class="al-picks"></div>
       <div class="al-switches"></div>
@@ -148,9 +147,11 @@ export class ArtistLab {
       this.file.value = "";
       if (files.length) this.addFiles(this.target,files);
     };
-    find("al-actions").append(this.file,
-      button("Add my music","Choose one or more of your files or your private music pack.",()=>this.choose(0),"al-primary"),
-      button("Use open piece","Put the piece currently open in the visualizer under Me.",()=>this.useOpen()));
+    this.shell.append(this.file);
+    this.myActions = create("div","al-actions");
+    this.myActions.append(
+      button("Add my music","Choose files or your private music pack.",()=>this.choose(0),"al-primary"),
+      button("Use open piece","Use the piece open in the visualizer for this comparison.",()=>this.useOpen()));
     for (const [key,[name,hint]] of Object.entries(FEATURES)) {
       const btn = button(name,hint,()=>{this.feature = key; this.refresh();});
       btn.dataset.feature = key;
@@ -279,9 +280,11 @@ export class ArtistLab {
       const caption = group.length ? [...new Set(group.map(kindLabel))].join(" + ") : "Your files";
       const title = create("strong","",artist);
       head.append(title,create("small","",caption));
-      const add = button("+","Add files for " + artist,()=>this.choose(i),"al-add");
-      add.setAttribute("aria-label","Add files for "+artist);
-      head.append(add);
+      if (i !== 0 && group.length) {
+        const add = button("+","Add files for " + artist,()=>this.choose(i),"al-add");
+        add.setAttribute("aria-label","Add files for "+artist);
+        head.append(add);
+      }
       if (custom.length) {
         const clear = button("×","Clear all files added here" + (i === 0 ? " and any saved Me pack on this device." : "."),()=>this.clear(i),"al-add");
         clear.setAttribute("aria-label","Clear imports for "+artist);
@@ -308,7 +311,10 @@ export class ArtistLab {
           this.picks.querySelectorAll(".al-pick")[i].querySelector("select").focus({preventScroll:true});
         };
         card.append(select);
-      } else card.append(button(i===0 ? "Choose my files" : "Choose a file","Add music for "+artist,()=>this.choose(i),"al-empty"));
+      } else if (i !== 0) {
+        card.append(button("Choose a file","Add music for "+artist,()=>this.choose(i),"al-empty"));
+      }
+      if (i === 0) card.append(this.myActions);
       this.picks.append(card);
     });
     this.switches.replaceChildren();
