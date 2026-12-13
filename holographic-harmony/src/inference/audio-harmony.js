@@ -2,7 +2,7 @@ import { rankChordCandidates } from "../theory/chords.js";
 import { analyzeHarmonicObjectSequence } from "../analysis/harmonic-objects.js";
 import { consolidateHarmonicRegions } from "./harmonic-regions.js";
 
-export const AUDIO_HARMONY_VERSION = "audio-harmony-v2";
+export const AUDIO_HARMONY_VERSION = "audio-harmony-v3";
 
 const BASS_EVIDENCE_CLASS = "inferred-low-frequency-audio";
 
@@ -190,9 +190,14 @@ function buildSegments(frames, labels, hopSeconds, options = {}) {
 
   return Object.freeze(runs.map((run, index) => {
     const chroma = aggregateChroma(frames, run.start, run.end);
-    const explicitPcs = [...new Set(frames
-      .slice(run.start, run.end)
-      .flatMap((frame) => frame.pitchClasses || []))];
+    // A boundary frame can contain both adjacent chords. With overlapping
+    // windows, require a pitch to recur over the run before naming the chord.
+    const support = new Map();
+    for (let i = run.start; i < run.end; i++) {
+      for (const pc of frames[i].pitchClasses || []) support.set(pc, (support.get(pc) || 0) + 1);
+    }
+    const minimum = frames[run.start].multiResolution ? (run.end - run.start) * 0.4 : 1;
+    const explicitPcs = [...support.keys()].filter(pc => support.get(pc) >= minimum);
     const pcs = activePitchClasses(chroma, options, explicitPcs.length ? explicitPcs : null);
     const bass = aggregateBass(frames, run.start, run.end, options);
     const candidates = rankChordCandidates(pcs, {
@@ -220,13 +225,14 @@ function buildSegments(frames, labels, hopSeconds, options = {}) {
       relativeWeight: weights[candidateIndex]
     })));
     const onset = Number(frames[run.start].time || 0);
-    const end = Number(frames[Math.max(run.start, run.end - 1)].time || onset) + hopSeconds;
+    const last = frames[run.end - 1];
+    const end = last.time + (last.span ?? hopSeconds);
     const top = weighted[0] || null;
     return Object.freeze({
       index,
       onset,
       end,
-      duration: Math.max(hopSeconds, end - onset),
+      duration: end - onset,
       symbol: top?.symbol || run.label,
       rootPc: top?.rootPc ?? null,
       templateId: top?.templateId ?? null,
@@ -251,6 +257,8 @@ export function inferAudioHarmonySegments(framesRaw, hopSecondsRaw, options = {}
   if (!Number.isFinite(hopSeconds) || hopSeconds <= 0) throw new TypeError("hopSeconds must be positive");
   const frames = framesRaw.map((frame) => ({
     time: Number(frame.time) || 0,
+    multiResolution: Boolean(frame.multiResolution),
+    span: frame.span,
     chroma: normalizeChroma(frame.chroma),
     pitchClasses: normalizeExplicitPitchClasses(frame.pitchClasses),
     bassPc: frame.bassPc == null ? null : mod12(frame.bassPc),
@@ -259,7 +267,7 @@ export function inferAudioHarmonySegments(framesRaw, hopSecondsRaw, options = {}
   const candidatesByFrame = frames.map((frame) => frameCandidates(frame, options));
   if (candidatesByFrame.some((candidates) => !candidates.length)) throw new Error("audio frames did not produce chord candidates");
   const path = viterbiPath(frames, candidatesByFrame, options);
-  const minFrames = Math.max(1, Math.round(Number(options.minSegmentSeconds ?? 0.72) / hopSeconds));
+  const minFrames = Math.max(1, Math.round(Number(options.minSegmentSeconds ?? (framesRaw[0].multiResolution ? 0.12 : 0.72)) / hopSeconds));
   const labels = suppressShortRuns(path, candidatesByFrame, minFrames);
   const segments = buildSegments(frames, labels, hopSeconds, options);
   const harmonicRegions = consolidateHarmonicRegions(segments, options.harmonicRegions || options);

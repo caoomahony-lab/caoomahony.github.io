@@ -1,3 +1,4 @@
+import { ONSET_EPSILON } from "../theory/admissions.js";
 import { SCALE_SYSTEMS, inferScaleCandidates } from '../inference/scales.js';
 import { computePitchClassActivity } from '../theory/activity.js';
 import { pitchClassName, noteName } from '../theory/pitch.js';
@@ -61,7 +62,7 @@ export class NoteClockMemory {
       const row=this.index[event.pitchClass],duration=Math.max(0,Number(event.duration)||0);
       row.onsets.push(event.onset);row.ends.push(Math.max(row.ends.at(-1)||0,event.onset+duration));
       // Octave/voice doubling is one entrance. Ties continue a note, not a new use.
-      if(!event.tieStop&&(!row.attacks.length||event.onset-row.attacks.at(-1)>1e-5))row.attacks.push(event.onset);
+      if(!event.tieStop&&(!row.attacks.length||event.onset-row.attacks.at(-1)>ONSET_EPSILON))row.attacks.push(event.onset);
       if(!row.spelling&&/^[A-G]$/.test(event.step??'')&&Number.isInteger(event.alter??0)&&Math.abs(event.alter??0)<=2)row.spelling=glyphs(noteName(event.step,event.alter));
     }
   }

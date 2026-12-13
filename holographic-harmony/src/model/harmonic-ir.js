@@ -11,7 +11,8 @@ import { complementField } from "../theory/fields.js";
 import { transposeEvents, transposePitchSet } from "../theory/transposition.js";
 
 export const HARMONIC_IR_VERSION = "hir-1";
-export const HARMONIC_IR_ANALYSIS_VERSION = "hir-analysis-v1";
+export const HARMONIC_IR_ANALYSIS_VERSION = "hir-analysis-v2";
+const PREVIOUS_ANALYSIS = "hir-analysis-v1";
 export const HIR_LIMITS = Object.freeze({ noteEvents: 20000, harmonicWindows: 10000 });
 const knownHIR = new WeakSet();
 
@@ -35,10 +36,15 @@ function absoluteFunction(candidate, center) {
     chordSymbolRelativeToReference: candidate.chordSymbol, chordSymbol: null };
 }
 
-export function buildScoreHIR(events, {
+export function buildScoreHIR(events, options = {}) {
+  return buildVersion(events, options, HARMONIC_IR_ANALYSIS_VERSION);
+}
+
+function buildVersion(events, {
   sourceId, sourceFormat = null, parserVersion = null, referenceCenterPc = null, referenceField = null,
   transformations = []
-} = {}) {
+}, analysisVersion) {
+  const legacyVoiceCounts = analysisVersion === PREVIOUS_ANALYSIS;
   if (!validCanonicalEvents(events) || !events.length || !events.some(event => event.durationSec > 0)) throw new TypeError("Nonempty consistent canonical score events with sounding durations required for HIR");
   if (events.length > HIR_LIMITS.noteEvents) throw new RangeError("HIR note-event limit exceeded; legacy comparisons remain available");
   if (referenceCenterPc != null && (!Number.isInteger(referenceCenterPc) || referenceCenterPc < 0 || referenceCenterPc > 11)) throw new TypeError("Reference center requires a pitch class in 0..11");
@@ -82,20 +88,20 @@ export function buildScoreHIR(events, {
       : event.onsetSec < region.end && event.endSec > region.onset) ? index : null).filter(index => index != null);
     return { index: region.index, eventIndices: indices, state: createHarmonicStateV1(indices.map(index => retained[index]), {
       sourceId, id: `sonority:${region.index}`, time: (region.onset + region.end) / 2, windowStart: region.onset, windowEnd: region.end,
-      activeField: field, referenceCenterPc: center, inferred: makeInferred(region), allEvents: retained
+      activeField: field, referenceCenterPc: center, inferred: makeInferred(region), allEvents: retained, legacyVoiceCounts
     }) };
   });
   const result = freezeAnalysis({
-    schemaVersion: HARMONIC_IR_VERSION, analysisVersion: HARMONIC_IR_ANALYSIS_VERSION,
+    schemaVersion: HARMONIC_IR_VERSION, analysisVersion,
     source, events: retained, durationSec, candidateCenters, selectedReferenceCenter, referenceField: field,
     relativeEvents: retained.map(event => ({ eventId: event.id, absolutePitchClass: event.pitchClass,
       relativePitchClass: mod12(event.pitchClass - center), degree: { ...degreeDescriptor(mod12(event.pitchClass - center)) } })),
     globalState: createHarmonicStateV1(retained, { sourceId, id: "global", time: 0, windowStart: 0, windowEnd: durationSec,
-      activeField: field, referenceCenterPc: center, inferred: makeInferred(null), allEvents: retained }),
+      activeField: field, referenceCenterPc: center, inferred: makeInferred(null), allEvents: retained, legacyVoiceCounts }),
     harmonicWindows, functionalCandidates, harmonicObjects,
     scoreHarmony: { version: SCORE_HARMONY_VERSION, regionCount: regions.length, regions },
     provenance: { eventSchemaVersion: retained[0].schemaVersion, hirSchemaVersion: HARMONIC_IR_VERSION,
-      analysisVersion: HARMONIC_IR_ANALYSIS_VERSION, scoreHarmonyVersion: SCORE_HARMONY_VERSION,
+      analysisVersion, scoreHarmonyVersion: SCORE_HARMONY_VERSION,
       configuration: { referenceCenterPc, referenceField: requestedField, centerPolicy: "whole-score-duration-and-bass; ties-relative-to-first-lowest-attack",
         windowPolicy: "sounding-sonority-onset-offset; rests-retained-as-gaps", limits: { ...HIR_LIMITS } },
       transformations: copyAnalysis(transformations), evidence: "Symbolic measurements and exact field arithmetic remain separate from inferred centers/chords/functions.",
@@ -106,7 +112,11 @@ export function buildScoreHIR(events, {
 }
 
 export function validateScoreHIR(value) {
-  if (value?.schemaVersion !== HARMONIC_IR_VERSION || value.analysisVersion !== HARMONIC_IR_ANALYSIS_VERSION ||
+  return validateVersion(value, HARMONIC_IR_ANALYSIS_VERSION);
+}
+
+function validateVersion(value, version) {
+  if (value?.schemaVersion !== HARMONIC_IR_VERSION || value.analysisVersion !== version ||
     !value.source || typeof value.source.id !== "string" || !value.source.id || !validCanonicalEvents(value.events) || !value.events.length ||
     value.events.length > HIR_LIMITS.noteEvents || !Number.isFinite(value.durationSec) || value.durationSec <= 0 || !finiteAnalysisTree(value)) return false;
   if (!["musicxml", "mxl", "midi", "manual"].includes(value.source.format) || typeof value.source.parserVersion !== "string") return false;
@@ -165,14 +175,19 @@ function agreesWithRebuild(value, rebuilt, allowRounding = true) {
 
 export function parseScoreHIR(text) {
   const value = JSON.parse(String(text));
-  if (!validateScoreHIR(value)) throw new TypeError("Invalid or unsupported HIR JSON");
-  const rebuilt = buildScoreHIR(value.events, { sourceId: value.source.id, sourceFormat: value.source.format,
-    parserVersion: value.source.parserVersion, ...value.provenance.configuration, transformations: value.provenance.transformations });
+  // Authenticate old derived fields against their original counting rules
+  // before migrating. Never accept edited or incomplete derived evidence.
+  const legacy = value?.analysisVersion === PREVIOUS_ANALYSIS;
+  const version = legacy ? PREVIOUS_ANALYSIS : HARMONIC_IR_ANALYSIS_VERSION;
+  if (!validateVersion(value, version)) throw new TypeError("Invalid or unsupported HIR JSON");
+  const options = { sourceId: value.source.id, sourceFormat: value.source.format,
+    parserVersion: value.source.parserVersion, ...value.provenance.configuration, transformations: value.provenance.transformations };
+  const rebuilt = buildVersion(value.events, options, version);
   if (Object.keys(value).length !== Object.keys(rebuilt).length || Object.keys(value).some(key => !Object.hasOwn(rebuilt, key) ||
     !agreesWithRebuild(value[key], rebuilt[key], !["source", "events", "provenance"].includes(key)))) {
     throw new TypeError("HIR derived records do not agree with source events and configuration");
   }
-  return rebuilt;
+  return legacy ? buildScoreHIR(value.events, options) : rebuilt;
 }
 
 export function transposeScoreHIR(value, semitones, { spellingPolicy = "derived", preferFlats = false } = {}) {

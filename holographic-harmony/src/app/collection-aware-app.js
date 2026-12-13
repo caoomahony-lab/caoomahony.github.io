@@ -1,8 +1,9 @@
 import { HolographicHarmonyApp } from "./app.js";
 import { complementField, fieldLabel, validatePartition } from "../theory/fields.js";
 import { computePitchClassActivity } from "../theory/activity.js";
-import { computeAdmissionHistory, compareAdmissionOrder } from "../theory/admissions.js";
-import { inferScaleCandidates, crystallizationSupport } from "../theory/inference.js";
+import { formatAdmissions } from "../theory/admissions.js";
+import { admissionView } from "./admission-view.js";
+import { inferScaleCandidates } from "../theory/inference.js";
 import { inferCollectionCenterState } from "../inference/collection-center.js";
 import { inferAudioHarmonySegments } from "../inference/audio-harmony.js";
 import { inferScoreHarmony } from "../inference/score-harmony.js";
@@ -497,14 +498,10 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     }
 
     let shadowField = complementField(activeField);
-    let admissions = computeAdmissionHistory(this.notes, shadowField, timeSeconds);
+    const view = admissionView(this.notes, this.currentTrack.analysis, activeField, timeSeconds,
+      memoryView ? clock.keySince : 0, activity.normalized);
+    let { admissions, crystallization } = view;
     const latentCenter = this.currentTrack.analysis?.latentCenter;
-    let crystallization = crystallizationSupport({
-      activityNormalized: activity.normalized,
-      shadowField,
-      admittedPcs: admissions.admittedPcs,
-      latentCenter
-    });
 
     if (this.harmonicIR) {
       const state = harmonicStateAt(this.harmonicIR, timeSeconds, { activeField, activity, admissionHistory: admissions,
@@ -531,21 +528,9 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     this.fieldEl.textContent = currentFieldLabel;
     this.activeEl.textContent = fieldLabel(activeField);
     this.shadowEl.textContent = fieldLabel(shadowField);
-    this.admissionsEl.textContent = admissions.ordered.length
-      ? admissions.ordered.map((x) => `${x.name}${x.persistent ? "•" : ""}`).join(" → ")
-      : "—";
-
-    const expected = this.currentTrack.analysis?.shadowAdmissionOrder;
-    if (expected?.length) {
-      const order = compareAdmissionOrder(admissions.admittedPcs, expected);
-      this.orderEl.textContent = order.complete
-        ? "Canonical admission sequence complete."
-        : order.exactSoFar
-          ? `Matches canonical order through ${order.matchedPrefix}/${expected.length}.`
-          : `Observed order diverges after ${order.matchedPrefix}/${expected.length}.`;
-    } else {
-      this.orderEl.textContent = `${admissions.uniqueCount}/${admissions.shadowSize} shadow classes admitted.`;
-    }
+    this.admissionsEl.textContent = formatAdmissions(admissions.ordered);
+    this.orderEl.textContent = view.order;
+    if (this.clockLegend) this.clockLegend.hidden = !memoryView;
 
     this.candidatesEl.innerHTML = "";
     for (const candidate of candidates.slice(0, 4)) {
@@ -562,7 +547,7 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     }
 
     if (crystallization) {
-      this.crystallizationEl.textContent = `${pitchClassName(latentCenter)} candidate · ${Math.round(crystallization.score * 100)}% support`;
+      this.crystallizationEl.textContent = `${view.separate ? "Original field · " : ""}${pitchClassName(latentCenter)} candidate · ${Math.round(crystallization.score * 100)}% support`;
     } else if (adaptive && this.currentCollection?.centers?.length) {
       const lead = this.currentCollection.centers[0];
       this.crystallizationEl.textContent = `${lead.label} leads within the current collection`;

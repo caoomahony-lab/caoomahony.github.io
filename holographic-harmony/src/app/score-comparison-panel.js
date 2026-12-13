@@ -12,7 +12,8 @@ const create = (tag, className = "", text = "") => {
 };
 const format = value => value == null ? "Unavailable" : value.toFixed(3);
 const downloadJson = (value, name) => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+  const blob = value instanceof Blob ? value : new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
   const link = create("a"); link.href = url; link.download = name;
   document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

@@ -31,13 +31,15 @@ export function computePitchClassActivity(events, timeSeconds, config = {}) {
 
   for (let i = endIndex - 1; i >= 0; i -= 1) {
     const event = events[i];
-    if (event.onset < lowerBound) break;
     if (event.isRest) continue;
+    // Attacks are sorted, releases are not. An earlier bass may still sound
+    // beneath many short notes that have already left the window.
+    const end = event.onset + Math.max(0, event.duration || 0);
+    if (end < lowerBound) continue;
 
     const pc = mod12(event.pitchClass);
     const age = Math.max(0, timeSeconds - event.onset);
-    const end = event.onset + Math.max(0, event.duration || 0);
-    const currentlySounding = timeSeconds <= end;
+    const currentlySounding = timeSeconds < end;
     const afterEnd = Math.max(0, timeSeconds - end);
     const attack = cfg.attackWeight * Math.exp(-age / cfg.attackTau);
     const hold = currentlySounding

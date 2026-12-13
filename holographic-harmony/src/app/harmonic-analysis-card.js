@@ -15,6 +15,42 @@ const make = (tag, text = "", className = "") => {
   const element = document.createElement(tag); element.textContent = text; element.className = className; return element;
 };
 
+// Stream the large arrays one item at a time. Never build a second full
+// analysis string when the user chooses the compressed download.
+export async function compressAnalysis(hir) {
+  const gzip = new CompressionStream("gzip");
+  const writer = gzip.writable.getWriter();
+  const output = new Response(gzip.readable).blob();
+  const encoder = new TextEncoder();
+  let chunk = "{";
+  try {
+    const entries = Object.entries(hir).filter(([, value]) => value !== undefined);
+    for (const [index, [key, value]] of entries.entries()) {
+      chunk += (index ? "," : "") + JSON.stringify(key) + ":";
+      if (Array.isArray(value)) {
+        chunk += "[";
+        for (const [i, item] of value.entries()) {
+          chunk += (i ? "," : "") + (JSON.stringify(item) ?? "null");
+          if (chunk.length >= 65536) {
+            await writer.write(encoder.encode(chunk));
+            chunk = "";
+          }
+        }
+        chunk += "]";
+      } else {
+        chunk += JSON.stringify(value);
+      }
+    }
+    await writer.write(encoder.encode(chunk + "}"));
+    await writer.close();
+    return await output;
+  } catch (error) {
+    await writer.abort(error).catch(() => {});
+    await output.catch(() => {});
+    throw error;
+  }
+}
+
 export function harmonicAnalysisCard(analysis, download) {
   const details = make("details", "", "fingerprint-custom harmonic-analysis");
   details.append(make("summary", "Harmonic analysis · nine feature blocks"));
@@ -34,6 +70,27 @@ export function harmonicAnalysisCard(analysis, download) {
     ["Export harmonic analysis JSON", hir, "Harmonic_Savant_Analysis.json"],
     ["Export expanded fingerprint JSON", fingerprint, "Harmonic_Savant_Expanded_Fingerprint.json"]
   ]) { const button = make("button", label, "fingerprint-save"); button.type = "button"; button.onclick = () => download(value, filename); controls.append(button); }
+  if (typeof CompressionStream === "function") {
+    const button = make("button", "Download smaller analysis (.json.gz)", "fingerprint-save");
+    const status = make("span", "", "score-comparison-copy");
+    status.setAttribute("role", "status");
+    button.type = "button";
+    button.title = "Saves the same note and analysis data in a compressed file you can unzip.";
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = "Compressing locally…";
+      try {
+        const blob = await compressAnalysis(hir);
+        download(blob, "Harmonic_Savant_Analysis.json.gz");
+        status.textContent = `Compressed to ${(blob.size / 1e6).toFixed(2)} MB.`;
+      } catch {
+        status.textContent = "Compression failed. The original JSON export is still available.";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    controls.append(button, status);
+  }
   details.append(controls, make("p", "The analysis export includes the original note events and source provenance. Saving a score in this browser keeps the existing compact comparison descriptor.", "score-comparison-copy"));
   return details;
 }

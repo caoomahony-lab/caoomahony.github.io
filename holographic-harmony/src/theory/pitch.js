@@ -23,7 +23,8 @@ export function pitchClassName(pc, preferFlats = false) {
 }
 
 export function midiFromPitch(step, alter = 0, octave = 4) {
-  return 12 * (Number(octave) + 1) + pitchClassFromStepAlter(step, alter);
+  // A written accidental may cross C. Wrap only the finished note for pitch-class use.
+  return 12 * (Number(octave) + 1) + pitchClassFromStepAlter(step) + Number(alter);
 }
 
 export function pitchClassFromMidi(midi) {

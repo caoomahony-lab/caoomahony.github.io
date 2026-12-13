@@ -341,3 +341,5 @@ select {
   .clock-control select { font-size: 16px; }
   .clock-legend { font-size: 11px; gap: 7px 12px; }
 }
+
+.clock-legend[hidden] { display: none; }

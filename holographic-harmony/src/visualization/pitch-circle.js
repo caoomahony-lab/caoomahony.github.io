@@ -67,7 +67,9 @@ export class PitchCircle {
       node.group.classList.toggle("is-tonic", false);
       node.group.classList.toggle("is-sounding", false);
       node.text.textContent = pitchClassName(pc); node.badge.textContent = "";
-      node.group.setAttribute("aria-label", `${pitchClassName(pc)} · original field view`);
+      const role = active.has(pc) ? "active field" : "shadow field";
+      node.title.textContent = `${pitchClassName(pc)} · ${role}`;
+      node.group.setAttribute("aria-label", node.title.textContent);
       const a = activity.normalized[pc] || 0;
       const flash = !active.has(pc) ? recentFlashStrength(events, timeSeconds, pc) : 0;
       const isActive = active.has(pc);

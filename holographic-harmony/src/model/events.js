@@ -105,7 +105,8 @@ export function canonicalizeNoteEvents(notes, { trackId, source = "musicxml" } =
     scoreDurationQuarterBeats: note.durationQ,
     midi: note.midi,
     pitchClass: note.pitchClass,
-    octave: note.octave,
+    // The canonical register follows sounding MIDI even for written B# and C-flat.
+    octave: Math.floor(note.midi / 12) - 1,
     spelling: note.spelling,
     velocity: note.velocity ?? null,
     tieStart: note.tieStart,

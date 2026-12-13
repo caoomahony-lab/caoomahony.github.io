@@ -80,7 +80,7 @@ export function admissionHistoryForCanonicalEvents(events, shadowField, time, op
 
 export function createHarmonicStateV1(events, {
   id = "window", sourceId, time, windowStart, windowEnd, activeField = null,
-  referenceCenterPc = null, inferred = {}, allEvents = events
+  referenceCenterPc = null, inferred = {}, allEvents = events, legacyVoiceCounts = false
 } = {}) {
   if (referenceCenterPc != null && (!Number.isInteger(referenceCenterPc) || referenceCenterPc < 0 || referenceCenterPc > 11)) throw new TypeError("Reference center requires a pitch class in 0..11");
   if (!validCanonicalEvents(events) || !validCanonicalEvents(allEvents)) throw new TypeError("Consistent unique canonical events required");
@@ -95,7 +95,7 @@ export function createHarmonicStateV1(events, {
   const interval = extractIntervalSpectrum(clipped), register = extractRegisterTexture(clipped);
   const outer = outerVoiceMass(clipped), mass = durationWeights.reduce((a, b) => a + b, 0);
   const pitchClasses = durationWeights.map((weight, pc) => weight > 0 ? pc : null).filter(pc => pc != null);
-  const admissions = shadow == null ? null : admissionHistoryForCanonicalEvents(allEvents, shadow, time);
+  const admissions = shadow == null ? null : admissionHistoryForCanonicalEvents(allEvents, shadow, time, { legacyVoiceCounts });
   return freezeAnalysis({
     schemaVersion: HARMONIC_STATE_VERSION, id: String(id), sourceId, time, windowStart, windowEnd,
     measured: {

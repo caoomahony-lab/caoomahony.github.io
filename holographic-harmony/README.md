@@ -75,3 +75,15 @@ Select a note on the clock or open “Key & note roles.” “Song color” reta
 The key starts from a declared reference when available, otherwise the existing opening-window estimator, explicitly labeled editable. Passing tones, borrowed chords and local hypotheses do not automatically change it. “Set song key” chooses the reference for the whole composition. “Confirm modulation here” records a new reference from the selected playback time, preserving earlier sections. This release does not claim automatic validated modulation detection. Undo and reset are available. The original adaptive field remains under the Clock view selector.
 
 Clock choices are saved per source ID in `harmonic-savant:note-clock-choices:v1` and included by the existing workspace backup. Invalid/unknown stored records and failed writes are reported rather than silently overwritten. No music is uploaded by the clock. These view choices do not rewrite frozen fingerprint/HIR exports or tune comparison results.
+
+## HHF-3.13 · score timing and audio analysis
+
+Notes inside braces start together. For example, E → {C + G} → A means E first, C and G together, then A. The dot marks at least two distinct entrances in the last eight seconds. Octave doublings and ties do not count as new attacks. Song colors still describe the whole piece.
+
+Confirming a modulation begins a fresh count for the current section. The paper demo keeps its original reference and its own order check, including when you change the key. The legacy view uses the original field display. A sustained note contributes to activity through its release.
+
+The MusicXML reader retains the written pitch and applies part and staff transposition for sounding analysis. Written tempo marks use beat units and dots. Explicit playback tempo takes precedence. The original MusicXML download stays unchanged. Reopen the original score to apply corrected pitch and timing rules to old imports. Version 1 analysis files are checked under their original counting rules before rebuilding the admission history from the stored events. Old exports cannot recover notation missing from their stored events.
+
+Audio analysis combines short windows for upper pitches with longer windows for low pitches. It remains an estimate. Long recordings use a bounded number of frames, so closely spaced changes may still be missed. Explicit windowSize or multiResolution set to false keeps single-window analysis available to callers.
+
+Browsers supporting gzip compression offer a smaller .json.gz download next to the standard harmonic analysis export. Unzip it to obtain the same JSON values.

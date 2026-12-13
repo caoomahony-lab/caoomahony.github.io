@@ -8,7 +8,7 @@ import {
   buildAudioPitchEvidence
 } from "./audio-pitch-evidence.js";
 
-export const LOCAL_AUDIO_ANALYSIS_VERSION = "audio-pitch-v3";
+export const LOCAL_AUDIO_ANALYSIS_VERSION = "audio-pitch-v4";
 
 const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "webm"]);
 const SCORE_EXTENSIONS = new Set(["musicxml", "xml"]);
@@ -143,10 +143,10 @@ function mergeRegisteredNoteFrames(frames, hopSeconds, options = {}) {
     if (!state) return;
     open.delete(midi);
     if (state.observedFrames < minFrames) return;
-    const end = state.lastSeenTime + hopSeconds;
+    const end = state.lastSeenTime + (state.lastSpan ?? hopSeconds);
     events.push(Object.freeze({
       onset: state.onset,
-      duration: Math.max(hopSeconds, end - state.onset),
+      duration: end - state.onset,
       midi,
       pitchClass: ((midi % 12) + 12) % 12,
       octave: Math.floor(midi / 12) - 1,
@@ -174,6 +174,7 @@ function mergeRegisteredNoteFrames(frames, hopSeconds, options = {}) {
         open.set(midi, {
           onset: frame.time,
           lastSeenTime: frame.time,
+          lastSpan: frame.span,
           confidenceSum: Number(note.confidence || 0),
           observedFrames: 1,
           missedFrames: 0,
@@ -181,6 +182,7 @@ function mergeRegisteredNoteFrames(frames, hopSeconds, options = {}) {
         });
       } else {
         state.lastSeenTime = frame.time;
+        state.lastSpan = frame.span;
         state.confidenceSum += Number(note.confidence || 0);
         state.observedFrames += 1;
         state.missedFrames = 0;
@@ -202,7 +204,7 @@ function mergeActivityFrames(frames, hopSeconds, threshold, maxPitchClasses) {
     if (!event) return;
     events.push(Object.freeze({
       onset: event.onset,
-      duration: Math.max(hopSeconds, event.end - event.onset),
+      duration: event.end - event.onset,
       pitchClass: pc,
       midi: 60 + pc,
       isRest: false,
@@ -232,9 +234,9 @@ function mergeActivityFrames(frames, hopSeconds, threshold, maxPitchClasses) {
       }
       const strength = frame.chroma[pc];
       if (!open[pc]) {
-        open[pc] = { onset: frame.time, end: frame.time + hopSeconds, strengthSum: strength, frames: 1 };
+        open[pc] = { onset: frame.time, end: frame.time + (frame.span ?? hopSeconds), strengthSum: strength, frames: 1 };
       } else {
-        open[pc].end = frame.time + hopSeconds;
+        open[pc].end = frame.time + (frame.span ?? hopSeconds);
         open[pc].strengthSum += strength;
         open[pc].frames += 1;
       }
@@ -243,6 +245,42 @@ function mergeActivityFrames(frames, hopSeconds, threshold, maxPitchClasses) {
   for (let pc = 0; pc < 12; pc += 1) close(pc);
   events.sort((a, b) => a.onset - b.onset || a.pitchClass - b.pitchClass);
   return Object.freeze(events);
+}
+
+// Interpolate around each spectral peak. A low note can straddle several
+// FFT bins, so counting each bin as a note invents nearby pitch classes.
+function peakChroma(spectrum, hzPerBin, minHz, maxHz) {
+  const notes = Array(12).fill(0);
+  let peak = 0;
+  for (const v of spectrum) peak = Math.max(peak, v);
+  for (let k = 1; k < spectrum.length - 1; k++) {
+    const left = spectrum[k-1], mid = spectrum[k], right = spectrum[k+1];
+    if (mid <= left || mid < right || mid < 0.01 * peak) continue;
+    const a = Math.log(Math.max(1e-15, left));
+    const b = Math.log(Math.max(1e-15, mid));
+    const c = Math.log(Math.max(1e-15, right));
+    const delta = (a-c) / (2 * (a - 2*b + c) || 1);
+    const hz = (k + delta) * hzPerBin;
+    if (hz < minHz || hz > maxHz) continue;
+    const pc = mod12(Math.round(69 + 12 * Math.log2(hz / 440)));
+    notes[pc] += Math.sqrt(mid / Math.max(.35, hz / 220));
+  }
+  const max = Math.max(...notes, 1e-12);
+  return notes.map(v => v / max);
+}
+
+// Both Hann windows are centered on the same instant. Zero padding the
+// shorter one lets both spectra share frequency bins and a smooth crossover.
+function spectrumSampler(samples, fftSize, span) {
+  const frame = new Float64Array(fftSize);
+  const offset = (fftSize - span) / 2;
+  const weights = Float64Array.from({length: span}, (_, i) =>
+    (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (span - 1))) * fftSize / span);
+  return center => {
+    const start = center - span / 2;
+    for (let i = 0; i < span; i++) frame[i + offset] = (samples[start + i] ?? 0) * weights[i];
+    return fftMagnitudes(frame);
+  };
 }
 
 export function analyzePcmChroma(samplesRaw, sampleRateRaw, options = {}) {
@@ -256,9 +294,12 @@ export function analyzePcmChroma(samplesRaw, sampleRateRaw, options = {}) {
   const windowSize = highestPowerOfTwoAtMost(Math.max(512, Math.min(requestedWindow, samples.length)));
   if (windowSize < 512) throw new Error("audio is too short for chroma analysis");
   const maxFrames = Math.max(60, Number(options.maxFrames || 1200));
-  const minimumHop = Math.max(256, Math.floor(windowSize * 0.75));
+  // An explicit analysis window retains the original single-window behavior.
+  const dual = (options.multiResolution ?? options.windowSize == null) && windowSize >= 4096;
+  const minimumHop = dual ? 512 : Math.max(256, Math.floor(windowSize * 0.75));
   const requiredHop = Math.ceil(Math.max(1, samples.length - windowSize) / Math.max(1, maxFrames - 1));
-  const hop = Math.max(minimumHop, requiredHop);
+  const hop = dual ? Math.max(minimumHop, Math.ceil(samples.length / maxFrames))
+    : Math.max(minimumHop, requiredHop);
   const hopSeconds = hop / targetRate;
   const minHz = Number(options.minHz || 55);
   const maxHz = Number(options.maxHz || 3520);
@@ -271,15 +312,23 @@ export function analyzePcmChroma(samplesRaw, sampleRateRaw, options = {}) {
   );
   const frames = [];
   const overall = Array(12).fill(0);
-  const frame = new Float64Array(windowSize);
+  const sampleLong = spectrumSampler(samples, windowSize, windowSize);
+  const sampleShort = dual ? spectrumSampler(samples, windowSize, 1024) : null;
+  const limit = dual ? samples.length : samples.length - windowSize + 1;
 
-  for (let start = 0; start + windowSize <= samples.length; start += hop) {
-    for (let i = 0; i < windowSize; i += 1) {
-      const hann = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (windowSize - 1));
-      frame[i] = samples[start + i] * hann;
+  for (let start = 0; start < limit; start += hop) {
+    const center = start + (dual ? Math.floor(Math.min(hop, samples.length - start) / 2) : windowSize / 2);
+    const magnitudes = sampleLong(center);
+    if (dual) {
+      const fast = sampleShort(center);
+      for (let bin = 0; bin < magnitudes.length; bin++) {
+        const hz = bin * targetRate / windowSize;
+        const mix = Math.max(0, Math.min(1, (hz - 260) / 160));
+        magnitudes[bin] += mix * (fast[bin] - magnitudes[bin]);
+      }
     }
-    const magnitudes = fftMagnitudes(frame);
-    const baseChroma = frameChromaFromMagnitudes(magnitudes, map);
+    const baseChroma = dual ? peakChroma(magnitudes, targetRate / windowSize, minHz, maxHz)
+      : frameChromaFromMagnitudes(magnitudes, map);
     const harmonicChroma = harmonicPitchClassSalience(magnitudes, targetRate, windowSize, options);
     const bassChroma = frameChromaFromMagnitudes(magnitudes, bassMap);
     const evidence = buildAudioPitchEvidence({ baseChroma, harmonicChroma, bassChroma, options });
@@ -297,6 +346,8 @@ export function analyzePcmChroma(samplesRaw, sampleRateRaw, options = {}) {
     for (let pc = 0; pc < 12; pc += 1) overall[pc] += chroma[pc];
     frames.push(Object.freeze({
       time: start / targetRate,
+      multiResolution: dual,
+      span: Math.min(hop, samples.length - start) / targetRate,
       chroma,
       pitchClasses: evidence.pitchClasses,
       bassPc: evidence.bassPc,
@@ -330,6 +381,7 @@ export function analyzePcmChroma(samplesRaw, sampleRateRaw, options = {}) {
     sampleRate: targetRate,
     sourceSampleRate: sourceRate,
     windowSize,
+    attackWindowSize: dual ? 1024 : windowSize,
     hopSamples: hop,
     hopSeconds,
     frameCount: frames.length,

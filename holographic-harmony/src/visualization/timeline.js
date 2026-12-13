@@ -1,4 +1,4 @@
-import { pitchClassName } from "../theory/pitch.js";
+import { groupAdmissions, formatAdmissions } from "../theory/admissions.js";
 
 export class HolographicTimeline {
   constructor(canvas, onSeek) {
@@ -10,7 +10,7 @@ export class HolographicTimeline {
     this.resizeObserver.observe(canvas);
     canvas.addEventListener("click", (event) => {
       const rect = canvas.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left - 12) / Math.max(1, rect.width - 24)));
       this.onSeek?.(ratio * this.data.duration);
     });
   }
@@ -41,9 +41,12 @@ export class HolographicTimeline {
     ctx.stroke();
 
     const duration = Math.max(0.001, this.data.duration || 1);
-    for (const admission of this.data.admissions || []) {
+    const groups = groupAdmissions(this.data.admissions || []);
+    const lanes = [-Infinity, -Infinity];
+    for (const group of groups) {
+      const admission = group[0];
       const x = 12 + (w - 24) * (admission.firstOnset / duration);
-      ctx.strokeStyle = admission.persistent ? "rgba(255,255,255,.85)" : "rgba(108,180,255,.75)";
+      ctx.strokeStyle = group.some(item => item.persistent) ? "rgba(255,255,255,.85)" : "rgba(108,180,255,.75)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, y - 19);
@@ -52,8 +55,20 @@ export class HolographicTimeline {
       ctx.fillStyle = "rgba(225,235,250,.86)";
       ctx.font = "11px system-ui";
       ctx.textAlign = "center";
-      ctx.fillText(pitchClassName(admission.pc), x, y - 26);
+      const label = group.map(entry => entry.name).join("+");
+      const half = ctx.measureText(label).width / 2;
+      const center = Math.min(w - half - 2, Math.max(half + 2, x));
+      const lane = lanes.findIndex(end => end < center - half);
+      // Closely spaced markers keep their true time. Full labels are also in
+      // the Admissions text, so never overprint two labels on narrow screens.
+      if (lane >= 0) {
+        ctx.fillText(label, center, y - 25 - lane * 13);
+        lanes[lane] = center + half + 3;
+      }
     }
+
+    this.canvas.setAttribute("aria-label", "Shadow admissions in time order. " +
+      formatAdmissions(this.data.admissions || [], false));
 
     const progressX = 12 + (w - 24) * Math.max(0, Math.min(1, (this.data.time || 0) / duration));
     ctx.strokeStyle = "rgba(255,255,255,.95)";

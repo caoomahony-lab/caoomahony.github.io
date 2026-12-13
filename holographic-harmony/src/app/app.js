@@ -3,8 +3,9 @@ import { analyzeLocalAudioFile, classifyLocalMusicFile } from "../music/local-au
 import { prepareLocalScoreFile } from "../music/score-io.js";
 import { complementField, fieldLabel, validatePartition } from "../theory/fields.js";
 import { computePitchClassActivity } from "../theory/activity.js";
-import { computeAdmissionHistory, compareAdmissionOrder } from "../theory/admissions.js";
-import { inferScaleCandidates, crystallizationSupport } from "../theory/inference.js";
+import { formatAdmissions } from "../theory/admissions.js";
+import { admissionView } from "./admission-view.js";
+import { inferScaleCandidates } from "../theory/inference.js";
 import { pitchClassName } from "../theory/pitch.js";
 import { PitchCircle } from "../visualization/pitch-circle.js";
 import { HolographicTimeline } from "../visualization/timeline.js";
@@ -104,6 +105,7 @@ export class HolographicHarmonyApp {
       const item = create("span", `clock-legend-item clock-legend-${kind}`);
       item.append(create("i", ""), document.createTextNode(text)); legend.append(item);
     }
+    this.clockLegend = legend;
     circleCard.append(legend);
 
     const side = create("aside", "diagnostics");
@@ -111,7 +113,7 @@ export class HolographicHarmonyApp {
       <div class="diag-block"><div class="diag-label">CURRENT FIELD</div><div class="diag-value" data-field>—</div></div>
       <div class="diag-block"><div class="diag-label">ACTIVE F</div><div class="diag-notes" data-active>—</div></div>
       <div class="diag-block"><div class="diag-label">SHADOW S</div><div class="diag-notes shadow" data-shadow>—</div></div>
-      <div class="diag-block"><div class="diag-label">ADMISSIONS</div><div class="diag-notes" data-admissions>—</div><div class="diag-sub" data-order></div></div>
+      <div class="diag-block"><div class="diag-label">ADMISSIONS</div><div class="diag-notes" data-admissions>—</div><div class="diag-sub" data-order></div><div class="diag-sub">+ means together. An arrow means later. • marks repeated entrances in the last 8 seconds.</div></div>
       <div class="diag-block"><div class="diag-label">CENTER CANDIDATES</div><div data-candidates></div></div>
       <div class="diag-block"><div class="diag-label">CRYSTALLIZATION</div><div class="diag-value" data-crystallization>—</div><div class="diag-sub">Interpretive candidate, not a measured fact.</div></div>
     `;
@@ -605,14 +607,10 @@ export class HolographicHarmonyApp {
       this.activeField = [...activeField]; this.shadowField = complementField(activeField);
     }
     const shadowField = complementField(activeField);
-    const admissions = computeAdmissionHistory(this.notes, shadowField, timeSeconds);
+    const view = admissionView(this.notes, this.currentTrack.analysis, activeField, timeSeconds,
+      memoryView ? clock.keySince : 0, activity.normalized);
+    let { admissions, crystallization } = view;
     const latentCenter = this.currentTrack.analysis?.latentCenter;
-    const crystallization = crystallizationSupport({
-      activityNormalized: activity.normalized,
-      shadowField,
-      admittedPcs: admissions.admittedPcs,
-      latentCenter
-    });
 
     this.pitchCircle.update({
       activeField,
@@ -627,21 +625,9 @@ export class HolographicHarmonyApp {
     this.fieldEl.textContent = currentFieldLabel;
     this.activeEl.textContent = fieldLabel(activeField);
     this.shadowEl.textContent = fieldLabel(shadowField);
-    this.admissionsEl.textContent = admissions.ordered.length
-      ? admissions.ordered.map((x) => `${x.name}${x.persistent ? "•" : ""}`).join(" → ")
-      : "—";
-
-    const expected = this.currentTrack.analysis?.shadowAdmissionOrder;
-    if (expected?.length) {
-      const order = compareAdmissionOrder(admissions.admittedPcs, expected);
-      this.orderEl.textContent = order.complete
-        ? "Canonical admission sequence complete."
-        : order.exactSoFar
-          ? `Matches canonical order through ${order.matchedPrefix}/${expected.length}.`
-          : `Observed order diverges after ${order.matchedPrefix}/${expected.length}.`;
-    } else {
-      this.orderEl.textContent = `${admissions.uniqueCount}/${admissions.shadowSize} shadow classes admitted.`;
-    }
+    this.admissionsEl.textContent = formatAdmissions(admissions.ordered);
+    this.orderEl.textContent = view.order;
+    if (this.clockLegend) this.clockLegend.hidden = !memoryView;
 
     this.candidatesEl.innerHTML = "";
     for (const candidate of candidates.slice(0, 3)) {
@@ -657,7 +643,7 @@ export class HolographicHarmonyApp {
     }
 
     if (crystallization) {
-      this.crystallizationEl.textContent = `${pitchClassName(latentCenter)} candidate · ${Math.round(crystallization.score * 100)}% support`;
+      this.crystallizationEl.textContent = `${view.separate ? "Original field · " : ""}${pitchClassName(latentCenter)} candidate · ${Math.round(crystallization.score * 100)}% support`;
     } else {
       this.crystallizationEl.textContent = "No latent center specified";
     }
