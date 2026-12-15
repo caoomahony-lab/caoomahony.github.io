@@ -87,3 +87,7 @@ The MusicXML reader retains the written pitch and applies part and staff transpo
 Audio analysis combines short windows for upper pitches with longer windows for low pitches. It remains an estimate. Long recordings use a bounded number of frames, so closely spaced changes may still be missed. Explicit windowSize or multiResolution set to false keeps single-window analysis available to callers.
 
 Browsers supporting gzip compression offer a smaller .json.gz download next to the standard harmonic analysis export. Unzip it to obtain the same JSON values.
+
+## Full-score playback · HHF-3.15
+
+[Playback controls, local use and verification](HHF3_15_PLAYBACK.md)

@@ -452,7 +452,7 @@ export class ArtistLab {
           this.preview.stop();
           try {
             const file = work.file || new File([await readReference(work)],work.artist+" · "+work.title+".mid",{type:"audio/midi"});
-            if (!this.shell.hidden && open.isConnected) this.openFile(file);
+            if (!this.shell.hidden && open.isConnected) this.openFile(file,work.git?"piano-"+work.git:null);
           } catch (error) { this.playMessage.textContent = error.message; }
         });
         open.setAttribute("aria-label","View "+work.title+" in visualizer");

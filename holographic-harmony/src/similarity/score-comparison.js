@@ -1,7 +1,6 @@
 import { validateNoteEventV1 } from "../model/events.js";
 import { extractHarmonicFingerprintV1 } from "../fingerprint/extract.js";
 import { inferScoreHarmony, SCORE_HARMONY_VERSION } from "../inference/score-harmony.js";
-import { CHORD_TEMPLATES } from "../theory/chords.js";
 import { assertScoreHIR } from "../model/harmonic-ir.js";
 import { orderedHarmonyDistance, orderedHarmonyDistanceAtShift } from "./evidence-aware-distance.js";
 
@@ -93,9 +92,9 @@ function deriveScoreEvidence(events, { sourceId, sourceFormat = null }, sharedHa
   const positive = events.filter(event => event.durationSec > 0);
   if (!positive.length) throw new TypeError("Score contains no sounding note durations");
   const fingerprint = extractHarmonicFingerprintV1(positive, { sourceId, centerPc: 0, centerSource: "absolute-pitch-class-origin-for-rotation; not a tonic estimate" });
-  // Request the full candidate universe before selecting the tied cohort.
+  // Rank the full universe and retain every tie for first place.
   // A fixed top-N cutoff can drop different ties when absolute pitch wraps.
-  const harmony = sharedHarmony ?? inferScoreHarmony(positive, { candidateLimit: 12 * CHORD_TEMPLATES.length });
+  const harmony = sharedHarmony ?? inferScoreHarmony(positive, { candidateLimit: 6, keepBestTies: true, includeHarmonicAnalysis: false });
   const measuredSequence = harmony.regions.map(region => token(region,
     region.measuredPitchClasses.map(pc => mod12(pc - region.bassPc)).sort((a, b) => a - b).join(",")));
   let ambiguousRegions = 0;

@@ -1,3 +1,6 @@
+import { synthesize } from "../playback/score-sound.js";
+import { addPianoScores, openPianoScore } from "../playback/score-library.js";
+import { PracticeControls } from "../playback/practice.js";
 import { parseMusicXML } from "../music/musicxml.js";
 import { analyzeLocalAudioFile, classifyLocalMusicFile } from "../music/local-audio.js";
 import { prepareLocalScoreFile } from "../music/score-io.js";
@@ -45,6 +48,7 @@ export class HolographicHarmonyApp {
     this.localFile = null;
     this.localObjectUrl = null;
     this.scoreExport = null;
+    this.pianoScores=new Map();
     this.buildUI();
     this.bindEvents();
   }
@@ -153,17 +157,28 @@ export class HolographicHarmonyApp {
 
     this.audio = document.createElement("audio");
     this.audio.preload = "metadata";
+    this.practice=new PracticeControls(this,transport);
+    this.status.setAttribute("role","status");
+    this.trackSelect.setAttribute("aria-label","Piece");
+    this.playButton.title="Play or pause (Space)";
+    const help=create("details","player-help");
+    help.append(create("summary","","Playback guide"),create("p","","Choose a piano score or open your own MIDI, MusicXML, MXL or audio file. Scores use synthesized sound. The clock follows the score or the estimated pitches of a recording. Files stay on your device."),
+      create("p","","Space plays or pauses. The arrows step through note attacks. Set A and B to repeat a passage. The [ and ] keys mark the same points. L toggles the loop. Seeking outside the loop turns it off."),
+      create("p","","Piano scores from the ASAP dataset by Foscarin, McLeod, Rigaux, Jacquemard and Sakai. CC BY-NC-SA 4.0. See Compare artists for credits."));
+    header.append(help);
 
     const footer = create("footer", "hhv-footer");
     footer.textContent = "Measured score facts, inferred audio features, exact set relations, and tonal interpretation are labeled separately.";
 
-    this.root.append(header, controls, transport, this.sourceNote, this.converterPanel, visualGrid, timelineCard, this.audio, footer);
+    this.root.append(header, controls, transport, this.sourceNote, visualGrid, timelineCard, this.converterPanel, this.audio, footer);
     this.timeline = new HolographicTimeline(this.timelineCanvas, (seconds) => this.seekTo(seconds));
   }
 
   bindEvents() {
     this.trackSelect.addEventListener("change", () => {
-      if (this.trackSelect.value === LOCAL_TRACK_ID && this.localFile) {
+      if(this.pianoScores.has(this.trackSelect.value)) {
+        openPianoScore(this,this.trackSelect.value);
+      } else if (this.trackSelect.value === LOCAL_TRACK_ID && this.localFile) {
         this.loadLocalFile(this.localFile);
       } else {
         this.loadTrack(this.trackSelect.value);
@@ -175,16 +190,17 @@ export class HolographicHarmonyApp {
       const file = this.fileInput.files?.[0] || null;
       this.fileInput.value = "";
       if (!file) return;
-      this.localFile = file;
       await this.loadLocalFile(file);
     });
     this.playButton.addEventListener("click", async () => {
       if (!this.currentTrack || this.playButton.disabled) return;
       if (this.audio.paused) {
         const generation = this.generation;
+        const loop=this.practice.loop;
+        if(loop.active && !loop.contains(this.scoreTime())) this.seekTo(loop.a);
         try { await this.audio.play(); }
         catch (error) {
-          if (generation !== this.generation) return;
+          if (generation !== this.generation || error.name==="AbortError") return;
           this.status.textContent = "PLAYBACK UNAVAILABLE";
           this.sourceNote.textContent = `Playback could not start: ${error.message}. You can still explore the chord timeline.`;
         }
@@ -197,17 +213,34 @@ export class HolographicHarmonyApp {
       this.seekTo(ratio * this.duration);
     });
     this.audio.addEventListener("play", () => {
+      if(!this.currentTrack || this.audio.paused) return;
+      if(this.status.textContent==="PLAYBACK UNAVAILABLE") this.status.textContent="READY";
+      this.onPlaybackStart?.();
       this.playButton.textContent = "❚❚";
       this.playButton.setAttribute("aria-label", "Pause");
       this.startAnimation();
     });
     this.audio.addEventListener("pause", () => {
+      if(!this.audio.paused) return;
       this.playButton.textContent = "▶";
       this.playButton.setAttribute("aria-label", "Play");
       this.stopAnimation();
-      this.renderAt(this.scoreTime(), true);
+      if(this.currentTrack && this.audio.readyState && !this.audio.seeking && !this.audio.ended)
+        this.renderAt(this.scoreTime(), true);
+    });
+    this.audio.addEventListener("error",()=>{
+      if(!this.currentTrack?.audio || !this.audio.error) return;
+      this.status.textContent="PLAYBACK UNAVAILABLE";
+      this.playButton.disabled=true;
+      this.sourceNote.textContent="The browser could not decode this audio. The clock and score timeline still work.";
     });
     this.audio.addEventListener("ended", () => {
+      if(!this.currentTrack || !this.audio.ended) return;
+      if(this.practice.loop.active) {
+        this.seekTo(this.practice.loop.a);
+        this.playButton.click();
+        return;
+      }
       this.playButton.textContent = "▶";
       this.playButton.setAttribute("aria-label", "Play");
       this.stopAnimation();
@@ -216,7 +249,9 @@ export class HolographicHarmonyApp {
   }
 
   async initialize() {
-    await this.loadTrack(this.trackSelect.value || this.tracks[0].id);
+    const opening=this.trackSelect.value || this.tracks[0].id;
+    addPianoScores(this).catch(()=>{this.trackSelect.title="Piano library unavailable. Demos and local files are still supported.";});
+    await this.loadTrack(opening);
   }
 
   ensureLocalOption(fileName) {
@@ -241,6 +276,7 @@ export class HolographicHarmonyApp {
     const keys = ["currentTrack", "notes", "activeField", "shadowField", "duration", "localObjectUrl", "scoreExport", "scoreSourceId",
       "audioSourceId", "currentCollection", "audioHarmony", "scoreHarmony", "harmonicIR", "currentHarmonicState", "audioReferenceScore", "audioScoreComparison", "currentLocalFile", "noteClockSession"];
     return { state: Object.fromEntries(keys.map(key => [key, this[key]])), time: Math.max(0, this.lastRenderTime ?? this.audio.currentTime ?? 0),
+      loop:{...this.practice?.loop}, localFile:this.localFile, exportLabel:this.exportMusicXmlButton?.textContent,
       audioSrc: this.currentTrack.audio || "", playDisabled: this.playButton.disabled,
       sourceText: this.sourceNote.textContent, modeText: this.modeBadge.textContent, converterText: this.converterStatus?.textContent };
   }
@@ -249,6 +285,8 @@ export class HolographicHarmonyApp {
     const previousUrl = this.loadSession?.state.localObjectUrl;
     if (previousUrl && previousUrl !== this.localObjectUrl) URL.revokeObjectURL(previousUrl);
     this.loadSession = null; this.currentLocalFile = file;
+    if(file && this.currentTrack?.id===LOCAL_TRACK_ID) this.localFile=file;
+    this.practice?.load(this.notes);
     this.onLoadCommitted?.();
   }
 
@@ -257,7 +295,7 @@ export class HolographicHarmonyApp {
     const saved = this.loadSession; this.loadSession = null;
     if (this.localObjectUrl && this.localObjectUrl !== saved.state.localObjectUrl) URL.revokeObjectURL(this.localObjectUrl);
     Object.assign(this, saved.state);
-    this.localFile = this.currentLocalFile;
+    this.localFile = saved.localFile;
     this.audio.pause();
     if (saved.audioSrc) this.audio.src = saved.audioSrc; else this.audio.removeAttribute?.("src");
     this.audio.load();
@@ -265,9 +303,11 @@ export class HolographicHarmonyApp {
     this.audio.addEventListener?.("loadedmetadata", restoreTime, { once: true });
     try { restoreTime(); } catch { /* Metadata handler restores the time once the recording is ready. */ }
     this.playButton.disabled = saved.playDisabled;
+    if(this.localFile) this.ensureLocalOption?.(this.localFile.name);
+    else this.trackSelect.querySelector?.(`option[value="${LOCAL_TRACK_ID}"]`)?.remove();
     this.trackSelect.value = this.currentTrack.id;
-    if (this.currentTrack.local) this.ensureLocalOption?.(this.currentTrack.title);
-    else if (!this.localFile) this.trackSelect.querySelector?.(`option[value="${LOCAL_TRACK_ID}"]`)?.remove();
+    this.practice?.load(this.notes,saved.loop);
+    if(saved.exportLabel) this.exportMusicXmlButton.textContent=saved.exportLabel;
     this.modeBadge.textContent = saved.modeText;
     this.lastRenderTime = saved.time;
     this.exportMusicXmlButton.disabled = !this.scoreExport?.xml;
@@ -275,7 +315,9 @@ export class HolographicHarmonyApp {
     this.status.textContent = "READY · PREVIOUS SONG";
     this.sourceNote.textContent = `Import failed: ${error.message}. The previous song is restored and paused. ${saved.sourceText}`;
     this.root.dispatchEvent(new CustomEvent("harmonic-savant:source-restored", { bubbles: true }));
-    this.renderHarmonicTimeline?.(); this.renderAt(saved.time, true);
+    if(!this.scoreHarmony && this.currentTrack.scoreSourceFormat) this.prepareScoreTimeline?.();
+    else this.renderHarmonicTimeline?.();
+    this.renderAt(saved.time, true);
     return true;
   }
 
@@ -322,6 +364,10 @@ export class HolographicHarmonyApp {
     this.abortController = new AbortController();
     this.status.textContent = status;
     this.currentTrack = null;
+    if(this.sourceNote) this.sourceNote.title="";
+    this.practice?.reset();
+    this.playButton.textContent="▶";
+    this.playButton.setAttribute?.("aria-label","Play");
     this.scoreSourceId = null;
     this.audioSourceId = null;
     this.notes = [];
@@ -344,7 +390,8 @@ export class HolographicHarmonyApp {
 
     const generation = this.beginLoad("LOADING");
     this.releaseLocalObjectUrl();
-    this.sourceNote.textContent = "Play a demo or open an audio, MIDI or MusicXML file. Your files stay in this browser.";
+    this.sourceNote.title="";
+    this.sourceNote.textContent = "Choose a demo or one of 22 piano scores. Open your own audio, MIDI, MusicXML or MXL to play it locally.";
 
     try {
       const scoreResponse = await fetch(track.score, { signal: this.abortController.signal });
@@ -449,10 +496,11 @@ export class HolographicHarmonyApp {
     return this.loadLocalScore(file);
   }
 
-  async loadLocalScore(file) {
+  async loadLocalScore(file,libraryId=null) {
     const generation = this.beginLoad("CONVERTING SCORE");
     this.releaseLocalObjectUrl();
-    this.ensureLocalOption(file.name || "local score");
+    if(libraryId) this.trackSelect.value=libraryId;
+    else this.ensureLocalOption(file.name || "local score");
     this.sourceNote.textContent = `Reading ${file.name} locally.`;
 
     try {
@@ -464,7 +512,15 @@ export class HolographicHarmonyApp {
       if (generation !== this.generation) return;
       const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
       const parsed = prepared.parsed;
-      this.notes = [...parsed.notes];
+      let sound=null, soundError="";
+      this.status.textContent="PREPARING SOUND";
+      this.sourceNote.textContent="Synthesizing "+file.name+" locally…";
+      try {
+        sound=await synthesize(parsed.notes,parsed.durationSeconds,this.abortController?.signal);
+      } catch(error) { soundError=error.message; }
+      if(generation!==this.generation) return;
+      this.notes=[...parsed.notes];
+      if(sound) this.localObjectUrl=URL.createObjectURL(sound);
       const initialActivity = computePitchClassActivity(this.notes, Math.min(8, parsed.durationSeconds));
       this.activeField = inferScaleCandidates(initialActivity.raw, 1)[0]?.pcs || [0, 2, 4, 5, 7, 9, 11];
       this.shadowField = complementField(this.activeField);
@@ -472,9 +528,10 @@ export class HolographicHarmonyApp {
       if (!partition.valid) throw new Error("Active/shadow partition failed Z12 invariant");
 
       this.currentTrack = Object.freeze({
-        id: LOCAL_TRACK_ID,
+        id: libraryId || LOCAL_TRACK_ID,
+        library: !!libraryId,
         title: file.name,
-        audio: null,
+        audio: this.localObjectUrl || null,
         audioOffset: 0,
         durationHint: parsed.durationSeconds,
         local: true,
@@ -489,18 +546,22 @@ export class HolographicHarmonyApp {
         : prepared.sourceFormat === "mxl"
           ? "LOCAL MXL · EXTRACTED"
           : "LOCAL SCORE · MEASURED";
-      this.audio.removeAttribute("src");
+      if(sound) this.audio.src=this.localObjectUrl;
+      else this.audio.removeAttribute("src");
       this.audio.load();
       this.duration = parsed.durationSeconds;
-      this.playButton.disabled = true;
-      this.status.textContent = "READY";
+      this.playButton.disabled = !sound;
+      this.status.textContent = !sound && typeof Worker==="function" ? "ANALYSIS ONLY" : "READY";
+      if(libraryId) this.modeBadge.textContent="PIANO SCORE";
       const evidenceText = prepared.sourceFormat === "midi"
         ? "MIDI pitch/timing/velocity are encoded event data; notation and tonal context are generated/interpreted."
         : "Score note content is measured from MusicXML; tonal context remains interpretive.";
-      this.sourceNote.textContent = `${file.name} · ${parsed.notes.length} note events processed locally · ${prepared.sourceFormat.toUpperCase()} → MusicXML ready. ${evidenceText} Playback requires audio.`;
+      this.sourceNote.textContent = `${parsed.notes.length.toLocaleString()} notes · ${sound?"Synthesized playback":"Playback unavailable. "+soundError} · ${libraryId?"ASAP · CC BY-NC-SA 4.0":"Local file"} · Chords are inferred.`;
+      this.sourceNote.title=evidenceText;
       this.renderAt(0, true);
       this.publishScoreFingerprint(parsed.eventsV1, { title: file.name, sourceId: `sha256:${hash}`, sourceFormat: prepared.sourceFormat });
       this.commitLoadSession(file);
+      return true;
     } catch (error) {
       if (generation !== this.generation) return;
       if (this.recoverLoadFailure(error, generation)) return;
@@ -541,8 +602,11 @@ export class HolographicHarmonyApp {
   seekTo(seconds) {
     if (!this.currentTrack) return;
     const bounded = Math.max(0, Math.min(this.duration || 0, seconds || 0));
+    this.practice?.onSeek(bounded);
     const offset = Number(this.currentTrack.audioOffset || 0);
-    if (Number.isFinite(this.audio.duration)) {
+    if(this.currentTrack.audio && !Number.isFinite(this.audio.duration)) {
+      this.audio.currentTime=bounded+offset;
+    } else if (Number.isFinite(this.audio.duration)) {
       this.audio.currentTime = Math.max(0, Math.min(this.audio.duration, bounded + offset));
     }
     this.renderAt(bounded, true);
@@ -558,7 +622,7 @@ export class HolographicHarmonyApp {
     const generation = this.generation;
     const tick = () => {
       if (generation !== this.generation || this.audio.paused) return;
-      this.renderAt(this.scoreTime());
+      if(!this.practice?.wrap()) this.renderAt(this.scoreTime());
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -650,7 +714,8 @@ export class HolographicHarmonyApp {
 
     this.duration = Math.max(this.duration, Number.isFinite(this.audio.duration) ? this.audio.duration - Number(this.currentTrack.audioOffset || 0) : 0);
     this.timeEl.textContent = `${formatTime(timeSeconds)} / ${formatTime(this.duration)}`;
-    this.seek.value = String(Math.round(1000 * Math.min(1, this.duration ? timeSeconds / this.duration : 0)));
+    this.seek.value = String(1000 * Math.min(1, this.duration ? timeSeconds / this.duration : 0));
+    this.practice?.show(clock,timeSeconds);
     this.timeline.update({ duration: this.duration || 1, time: timeSeconds, admissions: admissions.ordered });
   }
 }

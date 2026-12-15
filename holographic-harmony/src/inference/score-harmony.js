@@ -55,6 +55,7 @@ function interpretationFor(state, options) {
   const candidates = rankChordCandidates(state.pitchClasses, {
     bassPc: state.bassPc,
     preferFlats: options.preferFlats === true,
+    keepBestTies: options.keepBestTies === true,
     limit: Math.max(1, Number(options.candidateLimit ?? 6)),
     minSupport: Number(options.minChordSupport ?? 0)
   }).map((candidate) => Object.freeze({
@@ -108,12 +109,15 @@ export function inferScoreHarmony(notesRaw, options = {}) {
   const boundaries = [...new Set(notes.flatMap((note) => [note.onset, note.end]))]
     .sort((a, b) => a - b);
   const intervals = [];
+  const sorted = [...notes].sort((a,b)=>a.onset-b.onset);
+  let next=0, sounding=[];
 
   for (let index = 0; index < boundaries.length - 1; index += 1) {
     const onset = boundaries[index];
     const end = boundaries[index + 1];
     if (end - onset <= EPSILON) continue;
-    const sounding = notes.filter((note) => note.onset < end - EPSILON && note.end > onset + EPSILON);
+    while(next<sorted.length && sorted[next].onset<end-EPSILON) sounding.push(sorted[next++]);
+    sounding = sounding.filter(note=>note.end>onset+EPSILON);
     if (!sounding.length) continue;
     const state = measuredState(sounding);
     const previous = intervals.at(-1);

@@ -352,3 +352,65 @@ select {
 }
 
 .clock-legend[hidden] { display: none; }
+
+/* The full-piece player and note clock share one time axis. */
+.hhv-header {flex-wrap:wrap;gap:8px 14px; margin-bottom:14px}
+.hhv-heading {margin-right:auto}
+.player-help {font-size:13px;color:#b2c7de;line-height:1.5}
+.player-help[open] {flex:1 0 100%;max-width:76ch;order:3}
+.player-help summary {color:#84e5d6;cursor:pointer}
+.player-help p {margin:6px 0}
+.controls-panel {align-items:end;flex-wrap:wrap;gap:10px}
+.hhv-app .track-selector {flex:1 1 340px;min-width:0;max-width:100%}
+.hhv-app .track-selector select {width:100%;min-width:0;text-overflow:ellipsis;min-height:44px}
+.hhv-app .open-file-button {min-height:44px}
+.hhv-app .transport {display:block;position:sticky;top:0;z-index:5;padding:10px 14px;margin:10px 0;border-color:#27465f;background:#0d1b2c}
+.player-main,.player-tools,.loop-tools,.player-now {display:flex;align-items:center;gap:7px;min-width:0}
+.player-main .seek {flex:1;min-width:48px;cursor:pointer;accent-color:#77e4ce;margin:0 7px;height:28px}
+.player-main .time-readout {font:500 13px ui-monospace,monospace;text-align:center;white-space:nowrap;min-width:118px}
+.hhv-app .transport button,.player-speed {border:1px solid #29435c;background:#14283d;color:#dae9ff;cursor:pointer;border-radius:10px;min-height:39px;padding:0 12px;font-size:13px;font-weight:650}
+.hhv-app .transport button:hover:not(:disabled),.player-speed:hover {border-color:#7bafcf}
+.hhv-app .transport button:disabled {opacity:.42;cursor:default}
+.hhv-app .transport .player-restart {font-size:20px}
+.hhv-app .transport .player-step {font-size:12px;letter-spacing:-2px;min-width:40px}
+.hhv-app .transport .play-button,.hhv-app .transport .player-loop[aria-pressed=true] {background:#75e4ce;color:#082625;border-color:#75e4ce}
+.hhv-app .transport .play-button {border-radius:50%;width:44px;height:44px;flex-basis:44px;font-size:16px;line-height:1}
+.hhv-app .transport .player-loop[aria-pressed=true]::before {content:"↻ "}
+.player-tools {margin-top:7px;gap:12px}
+.player-now {flex:1;gap:12px;overflow:hidden}
+.player-kind {color:#a8c0da;text-transform:uppercase;font-size:10px;font-weight:700;letter-spacing:.12em}
+.player-pitches {font-size:15px;color:#fafaff;letter-spacing:.03em;overflow:auto;white-space:nowrap}
+.loop-message {font-size:12px;font-variant-numeric:tabular-nums;color:#ffce85}
+.hhv-app .loop-tools button {font-size:12px;min-height:34px}
+.hhv-app .local-source-note {color:#a4bdd6;font-size:13px;overflow-wrap:anywhere}
+.hhv-app .score-converter {margin-top:14px}
+.hhv-app :is(button,select,summary,input):focus-visible {outline:2px solid #ffd28d;outline-offset:3px}
+.hhv-app .status-pill {white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.hhv-app .mode-badge {white-space:normal}
+@media(max-width:800px) {
+  .hhv-app .track-selector {flex-basis:100%}
+  .source-actions {justify-content:space-between;width:100%}
+  .player-main {display:grid;grid-template-columns:repeat(4,42px) minmax(0,1fr) auto;gap:6px}
+  .player-main .seek {grid-row:2;grid-column:1/-1;margin:0;width:100%;height:24px}
+  .player-main .time-readout {grid-column:5;min-width:0}
+  .player-tools {flex-wrap:wrap;gap:6px;margin-top:1px}
+  .player-now {flex:1 0 50%}
+  .loop-tools {flex:1 0 100%}
+  .hhv-app .loop-tools button {flex:1;min-height:38px;padding:0 5px}
+  .hhv-app .transport {padding:9px 10px}
+}
+@media(max-width:520px) {
+  .hhv-app .track-selector {flex:0 0 auto}
+  .player-main {grid-template-columns:repeat(4,40px) minmax(0,1fr) 74px;gap:5px}
+  .player-main .time-readout {grid-row:2;grid-column:4/-1;text-align:right;font-size:12px}
+  .player-main .seek {grid-column:1/4}
+  .player-speed {grid-column:6;padding:0 5px}
+  .player-kind {font-size:9px}
+  .player-now {gap:6px;flex-basis:40%}
+  .player-pitches {font-size:13px}
+  .hhv-app .transport {padding:8px;margin:8px 0}
+  .hhv-heading {flex-basis:100%}
+  .hhv-header {justify-content:space-between}
+  .hhv-app .status-pill {font-size:10px}
+}
+@media(max-height:560px) {.hhv-app .transport {position:static}}

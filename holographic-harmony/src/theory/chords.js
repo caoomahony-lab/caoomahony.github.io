@@ -34,11 +34,6 @@ function setDifference(a, b) {
   return [...a].filter((value) => !other.has(value));
 }
 
-function intersectionSize(a, b) {
-  const other = new Set(b);
-  return a.reduce((count, value) => count + (other.has(value) ? 1 : 0), 0);
-}
-
 function ratio(numerator, denominator, fallback = 0) {
   return denominator > 0 ? numerator / denominator : fallback;
 }
@@ -100,10 +95,16 @@ export function exactChordMatches(pcs, options = {}) {
   return Object.freeze(matches);
 }
 
+// Precompute the fixed template universe. Score all candidates as before,
+// then build names, inversions and pitch differences only for retained rows.
+const universe=Array.from({length:12},(_,rootPc)=>CHORD_TEMPLATES.map(template=>({
+  rootPc, template, expected:templatePitchClasses(rootPc,template)
+}))).flat();
 export function rankChordCandidates(pcs, {
   bassPc = null,
   preferFlats = false,
   limit = 12,
+  keepBestTies = false,
   minSupport = 0
 } = {}) {
   const observed = normalizePitchClassSet(pcs);
@@ -111,11 +112,10 @@ export function rankChordCandidates(pcs, {
   const bass = bassPc == null ? null : mod12(bassPc);
   const candidates = [];
 
-  for (let rootPc = 0; rootPc < 12; rootPc += 1) {
-    for (const template of CHORD_TEMPLATES) {
-      const expected = templatePitchClasses(rootPc, template);
-      const intersection = intersectionSize(observed, expected);
-      const unionSize = new Set([...observed, ...expected]).size;
+  for (const {rootPc,template,expected} of universe) {
+      let intersection=0;
+      for (const pc of expected) if (observed.includes(pc)) intersection++;
+      const unionSize = observed.length + expected.length - intersection;
       const coverage = ratio(intersection, expected.length);
       const precision = ratio(intersection, observed.length);
       const jaccard = ratio(intersection, unionSize);
@@ -132,26 +132,7 @@ export function rankChordCandidates(pcs, {
         0.03 * bassChordTone
       );
       if (support < minSupport) continue;
-      candidates.push({
-        rootPc,
-        rootName: pitchClassName(rootPc, preferFlats),
-        templateId: template.id,
-        quality: template.id,
-        templateName: template.name,
-        symbol: chordSymbol(rootPc, template, { preferFlats, bassPc: bass }),
-        pitchClasses: expected,
-        intervals: template.intervals,
-        bassPc: bass,
-        inversion: inversionLabel(rootPc, bass, template),
-        exact,
-        support,
-        coverage,
-        precision,
-        jaccard,
-        missingPitchClasses: Object.freeze(setDifference(expected, observed)),
-        extraPitchClasses: Object.freeze(setDifference(observed, expected))
-      });
-    }
+      candidates.push({rootPc,template,expected,exact,support,coverage,precision,jaccard});
   }
 
   candidates.sort((a, b) =>
@@ -160,7 +141,20 @@ export function rankChordCandidates(pcs, {
     b.coverage - a.coverage ||
     b.precision - a.precision ||
     a.rootPc - b.rootPc ||
-    a.templateId.localeCompare(b.templateId)
+    a.template.id.localeCompare(b.template.id)
   );
-  return Object.freeze(candidates.slice(0, Math.max(0, Number(limit) || 0)).map(Object.freeze));
+  let count = Math.max(0, Number(limit) || 0);
+  if (keepBestTies && count>0) {
+    while(count<candidates.length && Math.abs(candidates[count].support-candidates[0].support)<=1e-12) count++;
+  }
+  return Object.freeze(candidates.slice(0,count).map(({rootPc,template,expected,exact,support,coverage,precision,jaccard}) =>
+    Object.freeze({
+      rootPc, rootName:pitchClassName(rootPc,preferFlats), templateId:template.id,
+      quality:template.id, templateName:template.name,
+      symbol:chordSymbol(rootPc,template,{preferFlats,bassPc:bass}), pitchClasses:expected,
+      intervals:template.intervals, bassPc:bass, inversion:inversionLabel(rootPc,bass,template),
+      exact, support, coverage, precision, jaccard,
+      missingPitchClasses:Object.freeze(setDifference(expected,observed)),
+      extraPitchClasses:Object.freeze(setDifference(observed,expected))
+    })));
 }

@@ -94,6 +94,7 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
   }
 
   beginLoad(status = "LOADING") {
+    this.timelineWorker?.terminate(); this.timelineWorker=null;
     const generation = super.beginLoad(status);
     this.currentCollection = null;
     this.audioHarmony = null;
@@ -283,41 +284,32 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     this.referenceResults.hidden = false;
   }
 
-  async loadLocalScore(file) {
-    const generation = this.generation + 1;
-    this.deferScoreCommitGeneration = generation;
-    await super.loadLocalScore(file);
-    if (
-      generation !== this.generation ||
-      this.currentTrack?.id !== LOCAL_TRACK_ID ||
-      this.currentTrack?.title !== file.name ||
-      !this.notes?.length
-    ) { if(this.deferScoreCommitGeneration===generation)this.deferScoreCommitGeneration=null; return; }
-
-    try {
-      this.scoreHarmony = inferScoreHarmony(this.notes);
-      const format = this.currentTrack?.scoreSourceFormat || "musicxml";
-      const sourceMeaning = format === "midi"
-        ? "pitch/timing/velocity are encoded MIDI events; chord/root/function labels are inferred"
-        : "note content and bass are measured from MusicXML; chord/root/function labels are inferred";
-      this.sourceNote.textContent = `${file.name} · ${this.notes.length} note events · ${this.scoreHarmony.regionCount} sonority regions · ${sourceMeaning}. MusicXML export is ready. Playback requires audio.`;
-      this.renderHarmonicTimeline();
-      this.renderHarmonicAt(0);
-      super.commitLoadSession(file);
-    } catch (error) {
-      if(this.recoverLoadFailure(error,generation))return;
-      console.error(error);
-      this.status.textContent = "ERROR";
-      this.fieldEl.textContent = error.message;
-      this.sourceNote.textContent = error.message;
-    } finally {
-      if(this.deferScoreCommitGeneration===generation)this.deferScoreCommitGeneration=null;
-    }
+  async loadLocalScore(file,libraryId=null) {
+    const loaded=await super.loadLocalScore(file,libraryId);
+    if(!loaded) return;
+    this.prepareScoreTimeline();
   }
 
-  commitLoadSession(file = null) {
-    if(this.deferScoreCommitGeneration===this.generation)return;
-    super.commitLoadSession(file);
+  prepareScoreTimeline() {
+    const generation=this.generation;
+    const accept=harmony=>{
+      if(this.generation!==generation || this.harmonicIR) return;
+      this.scoreHarmony=harmony;
+      this.renderHarmonicTimeline();
+      this.renderHarmonicAt(Math.max(0,this.lastRenderTime));
+    };
+    const failed=()=>{
+      if(this.generation===generation && !this.harmonicIR)
+        this.sourceNote.textContent+=" Chord timeline unavailable. The note clock still works.";
+    };
+    try {
+      if(this.notes.length<=100 || typeof Worker==="undefined") return accept(inferScoreHarmony(this.notes));
+      const worker=this.timelineWorker=new Worker(new URL("../playback/timeline-worker.js",import.meta.url),{type:"module"});
+      const done=()=>{worker.terminate();if(this.timelineWorker===worker)this.timelineWorker=null;};
+      worker.onmessage=({data})=>{done();if(data.error)failed();else accept(data.harmony);};
+      worker.onerror=()=>{done();failed();};
+      worker.postMessage(this.notes);
+    } catch { failed(); }
   }
 
   renderTimelineButtons(items, target, elementList, { kind, seekable }) {
@@ -410,9 +402,7 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
       const regions = this.scoreHarmony.regions;
       const region = regions[regionIndexAt(regions, timeSeconds)];
       if (!region) return this.renderSilentHarmony();
-      for (let index = 0; index < this.harmonyRegionEls.length; index += 1) {
-        this.harmonyRegionEls[index].classList.toggle("is-current", index === region.index);
-      }
+      this.highlight(this.harmonyRegionEls,region.index);
       this.harmonyCurrent.textContent = region.symbol || "—";
       const functionCandidate = this.harmonicIR?.harmonicObjects.contextualFunction.hypotheses[0]?.functions[region.index]?.candidates[0] ?? this.scoreHarmony.harmonicAnalysis
         ?.contextualFunction?.hypotheses?.[0]?.functions?.[region.index]?.candidates?.[0] ?? null;
@@ -432,14 +422,9 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     if (!regions?.length) return;
     const region = regions[regionIndexAt(regions, timeSeconds)];
     if (!region) return this.renderSilentHarmony();
-    for (let index = 0; index < this.harmonyRegionEls.length; index += 1) {
-      this.harmonyRegionEls[index].classList.toggle("is-current", index === region.index);
-    }
+    this.highlight(this.harmonyRegionEls,region.index);
     const microSegments = this.audioHarmony.segments || [];
-    const micro = microSegments.find((item) => timeSeconds >= item.onset && timeSeconds < item.end) || null;
-    for (let index = 0; index < this.harmonySegmentEls.length; index += 1) {
-      this.harmonySegmentEls[index].classList.toggle("is-current", micro?.index === index);
-    }
+    this.highlight(this.harmonySegmentEls,regionIndexAt(microSegments,timeSeconds));
     this.harmonyCurrent.textContent = region.symbol || "—";
     const analysis = this.audioHarmony.regions?.length
       ? this.audioHarmony.regionHarmonicAnalysis
@@ -560,7 +545,8 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     const d = Math.max(0, this.duration);
     const format = (seconds) => `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, "0")}`;
     this.timeEl.textContent = `${format(s)} / ${format(d)}`;
-    this.seek.value = String(Math.round(1000 * Math.min(1, this.duration ? timeSeconds / this.duration : 0)));
+    this.seek.value = String(1000 * Math.min(1, this.duration ? timeSeconds / this.duration : 0));
+    this.practice?.show(clock,timeSeconds);
     this.timeline.update({ duration: this.duration || 1, time: timeSeconds, admissions: admissions.ordered });
     this.renderHarmonicAt(timeSeconds);
     this.root.dispatchEvent(new CustomEvent("harmonic-savant:playback-position", {
@@ -568,8 +554,21 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
     }));
   }
 
+  highlight(buttons,index) {
+    if(!buttons || buttons.currentIndex===index) return;
+    buttons[buttons.currentIndex]?.classList.toggle("is-current",false);
+    buttons.currentIndex=index;
+    const button=buttons[index];
+    button?.classList.toggle("is-current",true);
+    const track=button?.parentElement;
+    if(!track || !track.clientWidth) return;
+    const x=button.getBoundingClientRect().left-track.getBoundingClientRect().left;
+    if(x<0 || x+button.offsetWidth>track.clientWidth) track.scrollLeft+=x-track.clientWidth*.35;
+  }
+
   renderSilentHarmony() {
-    for (const button of [...this.harmonyRegionEls, ...this.harmonySegmentEls]) button.classList.toggle("is-current", false);
+    this.highlight?.(this.harmonyRegionEls,-1);
+    this.highlight?.(this.harmonySegmentEls,-1);
     this.harmonyCurrent.textContent = "No sounding chord";
     this.harmonyFunction.textContent = "Silence or a gap in the analyzed regions.";
     this.harmonyAlternatives.textContent = "";
@@ -578,6 +577,7 @@ export class CollectionAwareHolographicHarmonyApp extends HolographicHarmonyApp 
   acceptHarmonicIR(hir) {
     assertScoreHIR(hir);
     if (!this.currentTrack || hir.source.id !== this.scoreSourceId) return false;
+    this.timelineWorker?.terminate(); this.timelineWorker=null;
     this.harmonicIR = hir;
     this.scoreHarmony = hir.scoreHarmony;
     this.root.dataset.hirVersion = hir.schemaVersion;

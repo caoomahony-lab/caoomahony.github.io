@@ -118,6 +118,18 @@ export class ScoreComparisonPanel {
         create("p", "score-comparison-copy", `${descriptor.counts.notes} notes · ${descriptor.counts.attacks} exact attacks · ${descriptor.counts.regions} sounding sonority regions · ${descriptor.counts.ambiguousRegions} regions with tied chord interpretations.`),
         create("p", "score-comparison-copy", "Pitch sets and sounding bass are measured. The upper-note line is an attack proxy, not verified melody. No single overall similarity percentage is assigned."));
       if (this.analysis?.hir) this.currentCard.append(harmonicAnalysisCard(this.analysis, downloadJson));
+      else if(this.analysis?.deferred) {
+        const {deferred}=this.analysis;
+        const btn=create("button","fingerprint-save","Build full harmonic analysis");
+        btn.type="button";
+        btn.onclick=async()=>{
+          btn.disabled=true;
+          await this.accept({...deferred,full:true});
+          btn.disabled=false;
+        };
+        this.currentCard.append(create("p","score-comparison-copy",
+          "Playback and comparisons are ready. For this longer score, build the nine detailed feature blocks and full export when needed. This uses more memory."),btn);
+      }
       else if (this.analysis?.advancedError) this.currentCard.append(create("p", "pairwise-warning", `Expanded harmonic analysis unavailable: ${this.analysis.advancedError}. Existing comparisons remain available.`));
     }
     const previous = this.target.value;
@@ -128,13 +140,19 @@ export class ScoreComparisonPanel {
     this.rankBy.disabled = !this.current;
   }
   availablePieces() { return this.corpus.filter(piece => piece.scoreDescriptor.sourceId !== this.current?.scoreDescriptor.sourceId); }
-  async accept({ title, events, sourceId, sourceFormat, analysisOptions = {}, audioReference = false }) {
+  async accept({ title, events, sourceId, sourceFormat, analysisOptions = {}, audioReference = false, full = false }) {
     this.root.hidden = false;
     if (!audioReference) this.audioTitle = null;
     const generation = this.sourceGeneration;
     this.status.textContent = "Analyzing score evidence locally…";
     try {
-      const analysis = await this.request("analyze", { events, options: { ...analysisOptions, sourceId, sourceFormat } });
+      // Large per-window graphs can stall playback during structured cloning.
+      // Keep the same descriptor, and let the listener request the expanded graph.
+      const request={events,options:{...analysisOptions,sourceId,sourceFormat}};
+      const analysis=events.length>1200 && !full
+        ? {scoreDescriptor:await this.request("derive",request),
+          deferred:{title,events,sourceId,sourceFormat,analysisOptions,audioReference}}
+        : await this.request("analyze",request);
       if (generation !== this.sourceGeneration) return;
       const { scoreDescriptor, hir, fingerprint } = analysis;
       if (!validateScoreComparison(scoreDescriptor) || scoreDescriptor.sourceId !== sourceId) throw new Error("Analysis source does not match the current score");

@@ -42,6 +42,7 @@ export class HarmonicSavantApp {
       this.sourceEvidence = saved.evidence;
       this.scoreExplorer.current = saved.current; this.scoreExplorer.analysis = saved.analysis; this.scoreExplorer.audioTitle = saved.audioTitle;
       this.scoreExplorer.renderCurrent(); this.scoreExplorer.renderComparisons();
+      if(!saved.current && saved.evidence?.events && !saved.audioTitle) this.scoreExplorer.accept(saved.evidence);
       this.explorer.current = saved.audio; this.explorerRoot.hidden = !saved.audio; this.explorer.render();
     });
     this.root.addEventListener("harmonic-savant:score-ready", (event) => {
@@ -74,12 +75,16 @@ export class HarmonicSavantApp {
     this.artistLab = new ArtistLab(this.root, {
       getOpen: () => currentArtistWork(this),
       stopOther: () => { this.visualizer.audio.pause(); this.continuation.lab?.audition.stop(); },
-      openFile: file => {
+      openFile: (file,id) => {
         location.hash = "visualizer";
-        this.visualizer.localFile = file;
-        this.visualizer.loadLocalFile(file);
+        if(id && this.visualizer.pianoScores.has(id)) this.visualizer.loadLocalScore(file,id);
+        else this.visualizer.loadLocalFile(file);
       }
     });
+    this.visualizer.onPlaybackStart=()=>{
+      this.artistLab.preview.stop();
+      this.continuation.lab?.audition.stop();
+    };
     this.root.append(workspaceBackupPanel(() => { this.scoreExplorer.corpus = this.scoreExplorer.read(); this.scoreExplorer.renderCurrent(); this.scoreExplorer.renderComparisons(); }));
   }
 

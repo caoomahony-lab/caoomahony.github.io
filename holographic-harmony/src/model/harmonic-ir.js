@@ -4,7 +4,6 @@ import { inferScoreHarmony, SCORE_HARMONY_VERSION } from "../inference/score-har
 import { inferCenterCandidates } from "../inference/centers.js";
 import { inferScaleCandidatesForCenter } from "../inference/scales.js";
 import { analyzeHarmonicObjectSequence } from "../analysis/harmonic-objects.js";
-import { CHORD_TEMPLATES } from "../theory/chords.js";
 import { degreeDescriptor } from "../theory/functions.js";
 import { mod12 } from "../theory/pitch.js";
 import { complementField } from "../theory/fields.js";
@@ -49,7 +48,7 @@ function buildVersion(events, {
   if (events.length > HIR_LIMITS.noteEvents) throw new RangeError("HIR note-event limit exceeded; legacy comparisons remain available");
   if (referenceCenterPc != null && (!Number.isInteger(referenceCenterPc) || referenceCenterPc < 0 || referenceCenterPc > 11)) throw new TypeError("Reference center requires a pitch class in 0..11");
   if (!Array.isArray(transformations) || !finiteAnalysisTree(transformations)) throw new TypeError("Invalid transformation history");
-  const retained = copyAnalysis(events), positive = retained.filter(event => event.durationSec > 0);
+  const retained = freezeAnalysis(copyAnalysis(events)), positive = retained.filter(event => event.durationSec > 0);
   const durationSec = Math.max(...retained.map(event => event.endSec));
   const source = sourceMetadata(sourceId, sourceFormat, retained, parserVersion);
   const requestedField = referenceField == null ? null : normalizeReferenceField(referenceField);
@@ -66,7 +65,7 @@ function buildVersion(events, {
   const selectedReferenceCenter = { pc: center, source: referenceCenterPc == null ? "inferred-normalization-anchor" : "declared-reference",
     ambiguous: referenceCenterPc == null && ties.length > 1, tiedBestCandidates: referenceCenterPc == null ? ties : [],
     anchorPc: anchor, note: "A normalization reference, not a verified key; all center hypotheses remain available." };
-  const rawHarmony = inferScoreHarmony(positive, { candidateLimit: 12 * CHORD_TEMPLATES.length, includeHarmonicAnalysis: false });
+  const rawHarmony = inferScoreHarmony(positive, { candidateLimit: 6, keepBestTies: true, includeHarmonicAnalysis: false });
   if (rawHarmony.regions.length > HIR_LIMITS.harmonicWindows) throw new RangeError("HIR harmonic-window limit exceeded; legacy comparisons remain available");
   // Keep the full best-supported cohort, even when it exceeds the display limit.
   const regions = rawHarmony.regions.map(region => ({ ...region, candidates: region.candidates.filter((candidate, index) =>

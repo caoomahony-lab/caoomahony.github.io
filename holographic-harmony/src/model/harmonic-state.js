@@ -21,10 +21,17 @@ export function copyAnalysis(value) {
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, copyAnalysis(child)]));
 }
 
+// A score supplies the same immutable events to thousands of local windows.
+const verifiedEvents = new WeakSet();
+const sortedNotes = new WeakMap();
 export function validCanonicalEvents(events) {
-  return Array.isArray(events) && events.every(event => validateNoteEventV1(event) &&
+  if (verifiedEvents.has(events)) return true;
+  const valid = Array.isArray(events) && events.every(event => validateNoteEventV1(event) &&
     event.pitchClass === ((event.midi % 12) + 12) % 12 && event.octave === Math.floor(event.midi / 12) - 1) &&
     new Set(events.map(event => event.id)).size === events.length;
+  if(valid && Object.isFrozen(events) && events.every(e=>Object.isFrozen(e) &&
+    Object.values(e).every(v=>!v || typeof v!=="object" || Object.isFrozen(v)))) verifiedEvents.add(events);
+  return valid;
 }
 
 export function validPitchSet(value) {
@@ -72,9 +79,10 @@ function outerVoiceMass(events) {
 }
 
 export function admissionHistoryForCanonicalEvents(events, shadowField, time, options = {}) {
-  const notes = events.map(event => ({ onset: event.onsetSec, duration: event.durationSec,
+  const notes = sortedNotes.get(events) ?? events.map(event => ({ onset: event.onsetSec, duration: event.durationSec,
     pitchClass: event.pitchClass, tieStart: event.tieStart, tieStop: event.tieStop }))
     .sort((a, b) => a.onset - b.onset);
+  if(verifiedEvents.has(events)) sortedNotes.set(events,notes);
   return computeAdmissionHistory(notes, shadowField, time, options);
 }
 

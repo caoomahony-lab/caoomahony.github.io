@@ -9,6 +9,7 @@
     "build": "node scripts/build.mjs",
     "preview": "node scripts/dev-server.mjs dist 4173",
     "test": "node --test tests/*.test.js",
-    "check": "npm test && npm run build"
+    "check": "npm test && npm run build",
+    "portable": "npm run build && node scripts/portable.mjs"
   }
 }
